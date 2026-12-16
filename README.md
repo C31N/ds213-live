@@ -87,7 +87,17 @@ Das erste Beispiel liest Status und verfügbare Daten als JSON. Das zweite stell
 
 Aufnahmen aus Laborprofil **0226** enthalten A/B (ADC) und C/D (0/1) in einem Fenster mit denselben Sampleindizes. Die Offline-Analyse zeigt C/D als Treppenlinien; CSV enthält zusätzlich `c_logic` und `d_logic`. Aufnahmen aus 0225 bleiben lesbar und erhalten keine erfundenen C/D-Spuren. Das ist blockweise Erfassung, kein kontinuierlicher Logik-Mitschnitt.
 
-Unter **C/D-Protokolldecoder** kannst du je Aufnahme I²C (7-Bit-Adresse, ACK/NACK, C/D-Rollen umkehrbar) oder UART 8N1 (C oder D) lesen. Für UART gib **Samples/Bit** ein, keine Baudrate. Der Decoder setzt sich an USB-Grenzen nicht zurück, weil er erst nach vollständiger Prüfung des Blocks startet. Zwischen Messfenstern werden weder Daten noch Protokollzustände verbunden. Absolute Abtastzeit, Trigger auf C/D, SPI, elektrische Grenzwerte und analoge Schwellwertkanäle sind damit nicht freigegeben.
+Unter **C/D-Protokolldecoder** kannst du je Aufnahme I²C (7-Bit-Adresse, ACK/NACK, C/D-Rollen umkehrbar) oder UART 8N1 (C oder D) lesen. Für UART gib **Samples/Bit** ein, keine Baudrate. Der Decoder setzt sich an USB-Grenzen nicht zurück, weil er erst nach vollständiger Prüfung des Blocks startet. Zwischen Messfenstern werden weder Daten noch Protokollzustände verbunden. Absolute Abtastzeit, SPI und analoge Schwellwertkanäle sind damit nicht freigegeben.
+
+### Flankentrigger vom PC (Laborprofil 0227)
+
+Im Dashboard **Flankentrigger** öffnen: **CH A/B/C/D** und **Fallend/Steigend** wählen, danach **Trigger setzen**. Die geräteseitige Einstellung wird separat zurückgelesen. **AUTO/NORM/SINGLE** bleiben unverändert; **ROLL** und **HOLD** nehmen keine Änderung an. In AUTO kann das Gerät weiterhin auch ohne passenden Trigger auffrischen. Das Rücklesen bestätigt die Einstellung, nicht das Eintreffen einer Flanke. Der Befehl startet das aktuelle Messfenster neu; ältere Teildaten werden verworfen. Bei USB-Fehlern wird nicht automatisch erneut geschrieben.
+
+```powershell
+pwsh -NoProfile -File .\DS213-Cli.ps1 -ViaDashboard -Action trigger -Source 2 -Edge 1
+```
+
+Quelle 0–3 entspricht A–D; die Flanke ist 0=fallend oder 1=steigend. Das Beispiel setzt C steigend. Ältere USB-Profile behalten ihre bisherigen Funktionen, zeigen aber diese Steuerung nicht.
 
 ## Tests
 

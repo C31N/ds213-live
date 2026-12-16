@@ -1,4 +1,4 @@
-﻿[CmdletBinding()]
+[CmdletBinding()]
 param([switch]$Demo,[switch]$SelfTest,[string]$DemoScreenshot,[switch]$LocalInterface)
 $ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot 'DS213-Recording.ps1')
@@ -11,7 +11,7 @@ $doc=[xml][IO.File]::ReadAllText((Join-Path $PSScriptRoot 'DS213-Dashboard.xaml'
 $reader=[System.Xml.XmlNodeReader]::new($doc)
 try { $window=[Windows.Markup.XamlReader]::Load($reader) } finally { $reader.Dispose() }
 $ui=@{}
-foreach($n in 'Badge','ValueA','ValueB','FrameStamp','Plot','PlotFoot','Footer','RunBtn','HoldBtn','TimeBox','TimeBtn','ChannelBox','RangeBox','CouplingBox','ProbeBox','InputBtn','InputInfo','PositionBox','PositionBtn','CaptureBtn','AnalyseBtn','ReferenceBtn'){
+foreach($n in 'Badge','ValueA','ValueB','FrameStamp','Plot','PlotFoot','Footer','RunBtn','HoldBtn','TimeBox','TimeBtn','ChannelBox','RangeBox','CouplingBox','ProbeBox','InputBtn','InputInfo','PositionBox','PositionBtn','CaptureBtn','AnalyseBtn','ReferenceBtn','TriggerPanel','TriggerSource','TriggerEdge','TriggerApply','TriggerInfo'){
     $ui[$n]=$window.FindName($n)
     if(-not $ui[$n]){throw "Fehlendes Element: $n"}
 }
@@ -24,6 +24,8 @@ $script:cachedB=@()
 $script:curvesFresh=$false
 $script:syncSelectors=$true
 $script:worker=$null
+$script:triggerInit=$false
+$script:simTrigger=@{Source=2;Type=1;Sync=0}
 $script:job=$null
 $script:pending=$null
 $script:commandRejected=$false
@@ -146,6 +148,7 @@ function Get-SimulationFrame {
     [pscustomobject]@{
         State=$(if($script:simRun){'Live'}else{'Ready'}); A=$(if($script:simRun){,$simA}else{,[byte[]]@()}); B=$(if($script:simRun){,$simB}else{,[byte[]]@()}); TimebaseIndex=$script:simTime; Running=$script:simRun
         InputA=$script:simInput[0]; InputB=$script:simInput[1]; SupportsTelemetry=$true
+        SupportsTrigger=$true;Trigger=[pscustomobject]@{Source=$script:simTrigger.Source;Type=$script:simTrigger.Type;Sync=$script:simTrigger.Sync;Running=$script:simRun}
         VavgA=1.75; VavgB=0.02; PositionA=$script:simPos[0]; PositionB=$script:simPos[1]
     }
 }
@@ -156,6 +159,7 @@ function Apply-SimulationControl($cmd){
         Hold {$script:simRun=$false}
         Timebase {$script:simTime=[int]$p.Index}
         Input {$script:simInput[[int]$p.Channel]=@{RangeIndex=[int]$p.RangeIndex;CouplingCode=[int]$p.CouplingCode}}
+        Trigger {$script:simTrigger.Source=[int]$p.Source;$script:simTrigger.Type=[int]$p.Edge}
         Position {$script:simPos[[int]$p.Channel]=[int]$p.Position}
         default {throw 'Unbekannter Befehl'}
     }
@@ -205,6 +209,20 @@ function Present-Frame($f){
     $ui.TimeBox.IsEnabled=$armed -and !!$f.Running
     foreach($name in 'ChannelBox','RangeBox','CouplingBox','ProbeBox'){$ui[$name].IsEnabled=!!$inputAvailable}
     $ui.InputBtn.IsEnabled=!!$inputAvailable -and !!$f.Running
+    $ui.TriggerPanel.Visibility=if($f.SupportsTrigger){'Visible'}else{'Collapsed'}
+    $tr=$f.Trigger
+    if(!$tr){$script:triggerInit=$false}
+    if($tr -and !$script:triggerInit){
+        $ui.TriggerSource.SelectedIndex=[int]$tr.Source
+        $ui.TriggerEdge.SelectedIndex=if($tr.Type -in 0,1){[int]$tr.Type}else{-1}
+        $script:triggerInit=$true
+    }
+    $canTrigger=$armed -and $tr -and $tr.Running -and $tr.Sync -ne 3
+    $ui.TriggerSource.IsEnabled=$ui.TriggerEdge.IsEnabled=$ui.TriggerApply.IsEnabled=[bool]$canTrigger
+    $ui.TriggerInfo.Text=if($tr){
+        $edge=if($tr.Type -in 0,1){@('fallend','steigend')[$tr.Type]}else{'Typ '+$tr.Type}
+        'Gerät: CH {0} · {1} · {2}' -f @('A','B','C','D')[$tr.Source],$edge,@('AUTO','NORM','SINGLE','ROLL')[$tr.Sync]
+    }else{'Triggerzustand nicht verfügbar'}
     $ui.PositionBox.IsEnabled=!!$posAvailable; $ui.PositionBtn.IsEnabled=!!$posAvailable -and !!$f.Running
     switch($state){
         Live {
@@ -288,6 +306,11 @@ $ui.InputBtn.Add_Click({
         if($answer -ne 'Yes'){return}
     }
     Request-Control Input @{Channel=$ch;RangeIndex=$r;CouplingCode=1+$c+2*$p;ProbeSwitchMatches=$true}
+})
+$ui.TriggerApply.Add_Click({
+    if($ui.TriggerSource.SelectedIndex -in 0..3 -and $ui.TriggerEdge.SelectedIndex -in 0,1){
+        Request-Control Trigger @{Source=$ui.TriggerSource.SelectedIndex;Edge=$ui.TriggerEdge.SelectedIndex}
+    }else{$script:message='Quelle und Flanke auswählen.'}
 })
 $ui.PositionBtn.Add_Click({
     $num=0
@@ -460,6 +483,10 @@ if($SelfTest){
     if($script:frame.PositionA -ne 124){throw 'Position falsch'}
     Request-Control Timebase @{Index=14};Storage-Tick
     if($script:frame.TimebaseIndex -ne 14){throw 'Zeitbasis falsch'}
+    $ui.TriggerSource.SelectedIndex=3;$ui.TriggerEdge.SelectedIndex=0
+    $ui.TriggerApply.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+    Storage-Tick
+    if($script:frame.Trigger.Source -ne 3 -or $script:frame.Trigger.Type -ne 0 -or $ui.TriggerInfo.Text -notmatch 'CH D.*fallend'){throw 'Triggereditor falsch'}
     Request-Control Hold @{}; Storage-Tick
     if($script:frame.Running -or $ui.Badge.Text -notmatch 'ANGEHALTEN'){throw 'HOLD falsch'}
     Present-Frame ([pscustomobject]@{State='Locked'})
@@ -506,6 +533,8 @@ if($SelfTest){
         if(!$position.Ok -or $position.Frame.PositionA -ne 101){throw 'Lokale Demo-Position nicht bestätigt'}
         $invalid=Invoke-TestDashboardClient '{"Action":"position","Arguments":{"Channel":0,"Position":999}}'
         if($invalid.Ok){throw 'Ungültige lokale Position angenommen'}
+        $trigger=Invoke-TestDashboardClient '{"Action":"trigger","Arguments":{"Source":2,"Edge":1}}'
+        if(!$trigger.Ok -or $trigger.Frame.Trigger.Source -ne 2 -or $trigger.Frame.Trigger.Type -ne 1){throw 'Lokaler Demo-Trigger nicht bestätigt'}
         $unknown=Invoke-TestDashboardClient '{"Action":"shell","Arguments":{}}'
         if($unknown.Ok){throw 'Nicht unterstützte lokale Aktion angenommen'}
         $cli=[PowerShell]::Create()

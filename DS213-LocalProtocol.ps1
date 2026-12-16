@@ -1,4 +1,4 @@
-﻿function ConvertFrom-Ds213LocalCommand {
+function ConvertFrom-Ds213LocalCommand {
     param([Parameter(Mandatory)][string]$Json)
     $d=ConvertFrom-Json -InputObject $Json -AsHashtable -Depth 4 -ErrorAction Stop
     if($d -isnot [System.Collections.IDictionary] -or $d.Count -ne 2 -or !$d.Contains('Action') -or !$d.Contains('Arguments') -or $d.Action -isnot [string] -or $d.Arguments -isnot [System.Collections.IDictionary]){
@@ -26,6 +26,7 @@
                 $clean.ProbeSwitchMatches=$a.ProbeSwitchMatches
             }
         }
+        trigger { $kind='Trigger';$clean.Source=Number-In Source 0 3;$clean.Edge=Number-In Edge 0 1 }
         position { $kind='Position';$clean.Channel=Number-In Channel 0 1;$clean.Position=Number-In Position 5 195 }
         default {throw 'Aktion nicht unterstützt.'}
     }

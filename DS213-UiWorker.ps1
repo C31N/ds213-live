@@ -1,4 +1,4 @@
-﻿# One worker owns WinUSB. A requested setting is never replayed after reconnect.
+# One worker owns WinUSB. A requested setting is never replayed after reconnect.
 function Invoke-Ds213UiCycle {
     param([ref]$CurrentDevice,$Requested,$LocalRequest)
     $ErrorActionPreference='Stop'
@@ -31,7 +31,7 @@ function Invoke-Ds213UiCycle {
     if($Requested -and $Requested.Kind -eq 'Capture' -and (!$LocalRequest -or $LocalRequest.Active)){
         try {
             $capture=Read-Ds213Capture $CurrentDevice.Value
-            $msg='Vollständiger A/B-Messblock übernommen.'
+            $msg=if($capture.Format -ceq 'ds213.raw-mixed.v1'){'Vollständiger A/B/C/D-Messblock übernommen.'}else{'Vollständiger A/B-Messblock übernommen.'}
         } catch {
             $ok=$false; $msg=$_.Exception.Message
         }

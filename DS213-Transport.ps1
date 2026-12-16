@@ -65,12 +65,20 @@ function Read-Ds213FrameCore {
     }
     [pscustomobject]$f
 }
+function Read-Ds213Trigger {
+    param([Parameter(Mandatory)]$Device)
+    if($Device.Revision -ne 0x27){throw 'Triggerstatus erfordert Laborprofil 0227.'}
+    $r=Invoke-Ds213Usb $Device 18 255
+    if($r.Length -ne 11 -or $r[7] -gt 3 -or $r[8] -gt 8 -or $r[9] -gt 3 -or $r[10] -gt 1){throw 'Triggerantwort ungültig.'}
+    [pscustomobject]@{Source=[int]$r[7]; Type=[int]$r[8]; Sync=[int]$r[9]; Running=[bool]$r[10]}
+}
 function Read-Ds213FastFrame {
     param([Parameter(Mandatory)]$Device)
     $f=[ordered]@{
         State='Ready'; A=[byte[]]@(); B=[byte[]]@(); OriginalSamples=0; TimebaseIndex=$null; Running=$false
         InputA=$null;InputB=$null;PositionA=$null;PositionB=$null;VavgA=$null;VavgB=$null
-        SupportsTelemetry=$true;SupportsInput=$true;CableMode=$true;SupportsCapture=($Device.Revision -in 0x25,0x26);SupportsLogicCapture=($Device.Revision -eq 0x26)
+        Trigger=$null;SupportsTrigger=($Device.Revision -eq 0x27)
+        SupportsTelemetry=$true;SupportsInput=$true;CableMode=$true;SupportsCapture=($Device.Revision -in 0x25,0x26,0x27);SupportsLogicCapture=($Device.Revision -in 0x26,0x27)
     }
     $r=Invoke-Ds213Usb $Device 15 240 0 0 (2,4,5)
     if($r[4] -ne 0){
@@ -92,6 +100,7 @@ function Read-Ds213FastFrame {
     $f.InputA=[pscustomobject]@{RangeIndex=[int]$r[9];CouplingCode=[int]$r[10]}
     $f.InputB=[pscustomobject]@{RangeIndex=[int]$r[11];CouplingCode=[int]$r[12]}
     $f.PositionA=[int]$r[13];$f.PositionB=[int]$r[14]
+    if($f.SupportsTrigger){$f.Trigger=Read-Ds213Trigger $Device}
     $f.OriginalSamples=$source
     if($n -ge 16){
         $f.A=[byte[]]$r[28..(27+$n)];$f.B=[byte[]]$r[(28+$n)..(27+2*$n)];$f.State='Live'
@@ -102,7 +111,7 @@ function Read-Ds213FastFrame {
 }
 function Read-Ds213Frame {
     param([Parameter(Mandatory)]$Device)
-    if($Device.Revision -in 0x24,0x25,0x26){return Read-Ds213FastFrame -Device $Device}
+    if($Device.Revision -in 0x24,0x25,0x26,0x27){return Read-Ds213FastFrame -Device $Device}
     try { Read-Ds213FrameCore -Device $Device }
     catch {
         if($_.Exception.Data['DS213Status'] -ne 2){throw}
@@ -115,7 +124,7 @@ function Read-Ds213Frame {
     }
 }
 function Set-Ds213Control {
-    param([Parameter(Mandatory)]$Device,[ValidateSet('Run','Hold','Timebase','Input','Position')][string]$Kind,[hashtable]$Arguments=@{})
+    param([Parameter(Mandatory)]$Device,[ValidateSet('Run','Hold','Timebase','Input','Position','Trigger')][string]$Kind,[hashtable]$Arguments=@{})
     $info=Invoke-Ds213Usb $Device 1
     if($info.Length -ne 9 -or $info[7] -ne 1){throw 'Am DS213 Quadrat und Kreis bis zum Piepton halten.'}
     switch($Kind){
@@ -128,7 +137,7 @@ function Set-Ds213Control {
         if($s.Length -ne 11 -or $s[8] -ne [int]$Arguments.Index){throw 'Zeitbasis nicht bestätigt'}
       }
       Input {
-        if($Device.Revision -notin 0x22,0x23,0x24,0x25,0x26 -or !$Arguments.ContainsKey('Channel') -or !$Arguments.ContainsKey('RangeIndex') -or !$Arguments.ContainsKey('CouplingCode') -or [int]$Arguments.Channel -notin 0,1 -or [int]$Arguments.RangeIndex -notin 0..9 -or [int]$Arguments.CouplingCode -notin 1..4){throw 'Ungültiger Eingang oder nicht unterstützte Firmware'}
+        if($Device.Revision -notin 0x22,0x23,0x24,0x25,0x26,0x27 -or !$Arguments.ContainsKey('Channel') -or !$Arguments.ContainsKey('RangeIndex') -or !$Arguments.ContainsKey('CouplingCode') -or [int]$Arguments.Channel -notin 0,1 -or [int]$Arguments.RangeIndex -notin 0..9 -or [int]$Arguments.CouplingCode -notin 1..4){throw 'Ungültiger Eingang oder nicht unterstützte Firmware'}
         $c=[byte]$Arguments.Channel;$r=[byte]$Arguments.RangeIndex;$y=[byte]$Arguments.CouplingCode
         $old=Read-Ds213Input $Device $c
         if((($old.CouplingCode -gt 2) -ne ($y -gt 2)) -and !$Arguments.ProbeSwitchMatches){throw 'Tastkopfschalter am Gerät prüfen und bestätigen.'}
@@ -136,8 +145,16 @@ function Set-Ds213Control {
         $now=Read-Ds213Input $Device $c
         if($now.RangeIndex -ne $r -or $now.CouplingCode -ne $y){throw 'Eingangseinstellung nicht bestätigt'}
       }
+      Trigger {
+        if($Device.Revision -ne 0x27 -or !$Arguments.ContainsKey('Source') -or !$Arguments.ContainsKey('Edge') -or $Arguments.Source -isnot [int] -or $Arguments.Edge -isnot [int] -or $Arguments.Source -notin 0..3 -or $Arguments.Edge -notin 0,1){throw 'Triggerparameter ungültig oder Gerät nicht unterstützt.'}
+        $before=Read-Ds213Trigger $Device
+        if(!$before.Running -or $before.Sync -eq 3){throw 'Trigger im HOLD- oder Rollbetrieb nicht ändern.'}
+        $r=Invoke-Ds213Usb $Device 18 ([byte]$Arguments.Source) ([byte]$Arguments.Edge)
+        $after=Read-Ds213Trigger $Device
+        if($r.Length -ne 11 -or $r[7] -ne $Arguments.Source -or $r[8] -ne $Arguments.Edge -or $r[9] -ne $before.Sync -or $r[10] -ne 1 -or $after.Source -ne $Arguments.Source -or $after.Type -ne $Arguments.Edge -or $after.Sync -ne $before.Sync){throw 'Trigger nicht bestätigt.'}
+      }
       Position {
-        if($Device.Revision -notin 0x23,0x24,0x25,0x26 -or !$Arguments.ContainsKey('Channel') -or !$Arguments.ContainsKey('Position') -or [int]$Arguments.Channel -notin 0,1 -or [int]$Arguments.Position -notin 5..195){throw 'Position ungültig oder nicht unterstützt'}
+        if($Device.Revision -notin 0x23,0x24,0x25,0x26,0x27 -or !$Arguments.ContainsKey('Channel') -or !$Arguments.ContainsKey('Position') -or [int]$Arguments.Channel -notin 0,1 -or [int]$Arguments.Position -notin 5..195){throw 'Position ungültig oder nicht unterstützt'}
         $c=[byte]$Arguments.Channel;$p=[byte]$Arguments.Position
         $null=Invoke-Ds213Usb $Device 13 $c $p
         $now=Read-Ds213Telemetry $Device $c
@@ -154,10 +171,10 @@ function Set-Ds213Control {
 # read that exact snapshot, never the latest preview. No replay on USB errors.
 function Read-Ds213Capture {
     param([Parameter(Mandatory)]$Device)
-    if($Device.Revision -notin 0x25,0x26){throw 'Vollständige Aufnahme erfordert Laborprofil 0225 oder 0226.'}
+    if($Device.Revision -notin 0x25,0x26,0x27){throw 'Vollständige Aufnahme erfordert Laborprofil 0225 oder 0226.'}
     $left=[Collections.Generic.List[byte]]::new(512)
     $right=[Collections.Generic.List[byte]]::new(512)
-    $logic=$Device.Revision -eq 0x26; $stride=if($logic){208}else{240}; $op=if($logic){17}else{16}
+    $logic=$Device.Revision -in 0x26,0x27; $stride=if($logic){208}else{240}; $op=if($logic){17}else{16}
     $c=[Collections.Generic.List[byte]]::new(512); $d=[Collections.Generic.List[byte]]::new(512)
     $token=0; $head=$null; $total=0
     for($page=0;$page -lt 3;$page++){
