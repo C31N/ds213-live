@@ -1,4 +1,4 @@
-<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+﻿<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         Title="DS213 Live Studio" Width="1100" Height="750" MinWidth="780" MinHeight="620"
         WindowStartupLocation="CenterScreen" Background="#0B1120" Foreground="#E8F0FB"
@@ -39,7 +39,7 @@
     <WrapPanel>
      <TextBlock Text="Erfassung" Width="95" FontWeight="SemiBold" Margin="0,7,0,0"/>
      <Button Name="RunBtn" Content="▶ Start"/><Button Name="HoldBtn" Content="Ⅱ Stopp"/>
-     <ComboBox Name="TimeBox" ToolTip="Zeitbasis (pro Teilung)"/><Button Name="TimeBtn" Content="Zeitbasis setzen"/>
+     <ComboBox Name="TimeBox" ToolTip="Zeitbasis (pro Teilung)"/><Button Name="TimeBtn" Content="Zeitbasis setzen"/><Button Name="CaptureBtn" Content="Messblock sichern…" IsEnabled="False"/><Button Name="AnalyseBtn" Content="Offline-Analyse…"/><Button Name="ReferenceBtn" Content="Referenz merken" IsEnabled="False"/>
     </WrapPanel>
     <WrapPanel>
      <TextBlock Text="Eingänge" Width="95" FontWeight="SemiBold" Margin="0,7,0,0"/>

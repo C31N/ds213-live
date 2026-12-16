@@ -1,0 +1,93 @@
+﻿# Single-window recordings. The raw counts and host receipt time are not calibration.
+function ConvertTo-Ds213Recording {
+    param([Parameter(Mandatory)]$Data)
+    $d=if($Data -is [Collections.IDictionary]){$Data}else{
+        $t=[ordered]@{}; foreach($p in $Data.PSObject.Properties){$t[$p.Name]=$p.Value};$t
+    }
+    $keys=@('Format','Origin','ReceivedUtc','Publication','Count','TimebaseIndex','RangeA','CouplingA','RangeB','CouplingB','PositionA','PositionB','A','B')
+    if($d.psbase.Count -ne $keys.Count){throw 'Unerwartete Aufnahmedaten.'}
+    foreach($k in $keys){if(!$d.Contains($k)){throw ('Fehlendes Feld: '+$k)}}
+    if($d.Format -cne 'ds213.raw-pair.v1' -or $d.Origin -cnotin 'device-window','demo' -or $d.ReceivedUtc -isnot [string]){
+        throw 'Unbekanntes Aufnahmeformat.'
+    }
+    $time=[datetimeoffset]::MinValue
+    if(![datetimeoffset]::TryParseExact($d.ReceivedUtc,'O',[Globalization.CultureInfo]::InvariantCulture,[Globalization.DateTimeStyles]::None,[ref]$time) -or $time.Offset -ne [timespan]::Zero){throw 'Ungültige UTC-Empfangszeit.'}
+    function N($v,[long]$lo,[long]$hi) {
+        if(($v -isnot [int] -and $v -isnot [long] -and $v -isnot [byte] -and $v -isnot [uint16]) -or $v -lt $lo -or $v -gt $hi){throw 'Aufnahme enthält einen Wert außerhalb des Formats.'}
+        [long]$v
+    }
+    $n=N $d.Count 16 512
+    $o=[ordered]@{
+        Format='ds213.raw-pair.v1'; Origin=$d.Origin; ReceivedUtc=$time.UtcDateTime.ToString('O')
+        Publication=(N $d.Publication 0 4294967295); Count=$n; TimebaseIndex=(N $d.TimebaseIndex 0 21)
+        RangeA=(N $d.RangeA 0 9); CouplingA=(N $d.CouplingA 0 4)
+        RangeB=(N $d.RangeB 0 9); CouplingB=(N $d.CouplingB 0 4)
+        PositionA=(N $d.PositionA 5 195); PositionB=(N $d.PositionB 5 195)
+    }
+    foreach($k in 'A','B'){
+        if(($d[$k] -isnot [Array] -and $d[$k] -isnot [Collections.IList]) -or $d[$k].Count -ne $n){throw 'Kanal ist unvollständig.'}
+        $o[$k]=[byte[]]@(foreach($x in $d[$k]){N $x 0 255})
+    }
+    [pscustomobject]$o
+}
+function Import-Ds213Recording([string]$Path) {
+    $stream=[IO.File]::Open($Path,'Open','Read','Read')
+    try{
+        if($stream.Length -lt 2 -or $stream.Length -gt 32768){throw 'Dateigröße der Aufnahme ist ungültig.'}
+        $sr=[IO.StreamReader]::new($stream,[Text.UTF8Encoding]::new($false,$true))
+        try{$json=$sr.ReadToEnd()}finally{$sr.Dispose()}
+    }finally{$stream.Dispose()}
+    $d=ConvertFrom-Json $json -AsHashtable -Depth 4 -ErrorAction Stop
+    if($d -is [Collections.IDictionary] -and $d.Contains('ReceivedUtc')){
+        # Recover the exact string (older PowerShell auto-converts ISO timestamps).
+        $doc=[Text.Json.JsonDocument]::Parse($json)
+        try{
+            $prop=$doc.RootElement.GetProperty('ReceivedUtc')
+            if($prop.ValueKind -ne 'String'){throw 'Ungültige Empfangszeit.'}
+            $d.ReceivedUtc=$prop.GetString()
+        }finally{$doc.Dispose()}
+    }
+    if($d -isnot [Collections.IDictionary]){throw 'Aufnahme ist kein JSON-Objekt.'}
+    ConvertTo-Ds213Recording $d
+}
+function Write-Ds213AtomicText([string]$Path,[string]$Value,[switch]$Overwrite){
+    $dest=[IO.Path]::GetFullPath($Path)
+    $temp=[IO.Path]::Combine([IO.Path]::GetDirectoryName($dest),'.ds213-'+[guid]::NewGuid().ToString('N')+'.tmp')
+    try{
+        $f=[IO.FileStream]::new($temp,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)
+        try{
+            $bytes=[Text.UTF8Encoding]::new($false).GetBytes($Value)
+            $f.Write($bytes,0,$bytes.Length)
+            $f.Flush($true)
+        }finally{$f.Dispose()}
+        [IO.File]::Move($temp,$dest,[bool]$Overwrite)
+    }finally{if([IO.File]::Exists($temp)){[IO.File]::Delete($temp)}}
+}
+function Export-Ds213Recording($Data,[string]$Path,[switch]$Overwrite){
+    $p=ConvertTo-Ds213Recording $Data
+    Write-Ds213AtomicText $Path (ConvertTo-Json $p -Depth 4 -Compress) -Overwrite:$Overwrite
+}
+function Export-Ds213RecordingCsv($Data,[string]$Path,[switch]$Overwrite){
+    $p=ConvertTo-Ds213Recording $Data
+    $s=[Text.StringBuilder]::new()
+    $null=$s.AppendLine('sample_index,a_adc_count,b_adc_count')
+    for($i=0;$i -lt $p.Count;$i++){$null=$s.AppendLine(('{0},{1},{2}' -f $i,$p.A[$i],$p.B[$i]))}
+    Write-Ds213AtomicText $Path $s.ToString() -Overwrite:$Overwrite
+}
+function Get-Ds213RawStats([byte[]]$Values,[int]$Start,[int]$End){
+    if($Start -lt 0 -or $End -lt $Start -or $End -ge $Values.Count){throw 'Ungültiger Analysebereich.'}
+    $lo=255;$hi=0;$sum=0.0;$sq=0.0
+    for($i=$Start;$i -le $End;$i++){
+        $v=[int]$Values[$i]; $lo=[Math]::Min($lo,$v); $hi=[Math]::Max($hi,$v);$sum+=$v;$sq+=$v*$v
+    }
+    $n=$End-$Start+1
+    [pscustomobject]@{Minimum=$lo;Maximum=$hi;PeakToPeak=$hi-$lo;Mean=$sum/$n;RawRms=[Math]::Sqrt($sq/$n)}
+}
+function New-Ds213DemoRecording {
+    $a=[byte[]]@(0..352 | ForEach-Object {if($_ -eq 139){255}elseif($_%52 -lt 26){158}else{74}})
+    $b=[byte[]]@(0..352 | ForEach-Object {if(($_+4)%52 -lt 26){137}else{100}})
+    ConvertTo-Ds213Recording ([ordered]@{
+        Format='ds213.raw-pair.v1';Origin='demo';ReceivedUtc=[datetime]::UtcNow.ToString('O');Publication=1
+        Count=353;TimebaseIndex=15;RangeA=7;CouplingA=1;RangeB=7;CouplingB=1;PositionA=95;PositionB=95;A=$a;B=$b
+    })
+}

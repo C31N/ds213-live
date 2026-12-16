@@ -12,6 +12,7 @@
     }
     switch -CaseSensitive ($d.Action) {
         frame { $kind='Frame' }
+        capture { $kind='Capture' }
         run { $kind='Run' }
         hold { $kind='Hold' }
         timebase { $kind='Timebase';$clean.Index=Number-In Index 0 21 }

@@ -2,7 +2,7 @@
 function Invoke-Ds213UiCycle {
     param([ref]$CurrentDevice,$Requested,$LocalRequest)
     $ErrorActionPreference='Stop'
-    $write=$Requested -and $Requested.Kind -ne 'Frame'
+    $write=$Requested -and $Requested.Kind -notin 'Frame','Capture'
     if($write -and (($LocalRequest -and !$LocalRequest.Active) -or $null -eq $CurrentDevice.Value)){
         return [pscustomobject]@{
             Frame=[pscustomobject]@{State='NoDevice'};CommandOk=$false
@@ -27,9 +27,18 @@ function Invoke-Ds213UiCycle {
             }
         }
     }
+    $capture=$null
+    if($Requested -and $Requested.Kind -eq 'Capture' -and (!$LocalRequest -or $LocalRequest.Active)){
+        try {
+            $capture=Read-Ds213Capture $CurrentDevice.Value
+            $msg='Vollständiger A/B-Messblock übernommen.'
+        } catch {
+            $ok=$false; $msg=$_.Exception.Message
+        }
+    }
     try {
         $f=Read-Ds213Frame -Device $CurrentDevice.Value
-        [pscustomobject]@{Frame=$f;CommandMessage=$msg;CommandOk=$ok}
+        [pscustomobject]@{Frame=$f;CommandMessage=$msg;CommandOk=$ok;Capture=$capture}
     } catch {
         try {$null=Close-Ds213 -Device $CurrentDevice.Value} catch {}
         $CurrentDevice.Value=$null

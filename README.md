@@ -1,4 +1,4 @@
-# DS213 Live
+﻿# DS213 Live
 
 Lokale Windows-Oberfläche und PowerShell-Schnittstelle für das Miniware DS213. Unabhängiges Projekt, nicht vom Hersteller freigegeben.
 
@@ -16,6 +16,23 @@ pwsh -STA -NoProfile -File .\DS213-Dashboard.ps1 -Demo
 Die Demo verwendet ausdrücklich gekennzeichnete künstliche Daten. Für Hardware `-Demo` weglassen. Die Anwendung benötigt ein **kompatibles USB-Laborprofil**. Die gewöhnliche Hersteller-Firmware unterstützt diesen Modus nicht. Dieses Repository veröffentlicht weder Firmware-Binärdateien noch einen Ersatz für die Hersteller-Firmware.
 
 Das Dashboard zeigt A/B-Kurven, Start/Stopp, Zeitbasis sowie Kanalbereich und AC/DC-Kopplung. Wenn die Firmware die Funktionen anbietet, zeigt es auch Vavg separat an und kann die vertikale Kurvenposition setzen. Die Kurven selbst sind **ADC-Rohwerte**. Beim schnellen Laborprofil liefert das Gerät beide Kanäle gemeinsam aus demselben Messfenster. Je Kanal werden höchstens 240 gleichmäßig ausgewählte Punkte übertragen; die Rohdatenkurve ist deshalb kein verlustfreier Datenstrom. Ältere Laborprofile übertragen die Kanäle nacheinander.
+
+## Messblock speichern und offline analysieren
+
+Mit privatem USB-Laborprofil **0225** im laufenden Messbetrieb **Messblock sichern…** wählen, einen Dateinamen vergeben und die Aufnahme in der geöffneten Analyse prüfen. Das Gerät friert ein A/B-Fenster für die Übertragung ein. Die App akzeptiert nur vollständige, zusammengehörige Seiten. Speichern sichert alle vom Firmware-Erfassungspfad veröffentlichten Samplepaare, nicht nur die Vorschau. Die Begrenzung auf höchstens 512 Paare ist keine Zusicherung über den gesamten FPGA-Speicher. Bei Überlauf wird kein vollständiger Block vorgetäuscht.
+
+In **Offline-Analyse…** lässt sich eine `.ds213rec`-Datei auch ohne Gerät öffnen. Die zwei Cursor grenzen die Auswahl ein; die Statistik gilt nur für die Stelle zwischen ihnen. CSV enthält je Zeile den Sampleindex und beide unkalibrierten ADC-Codes. Die native Aufnahme enthält zusätzlich den Software-Publikationszähler, den Empfangszeitpunkt am PC und Geräteeinstellungen. Publikationszähler und Empfangszeitpunkt sind keine Hardware-Trigger-ID und keine Abtastzeit. Das Format speichert einzelne Messfenster, keinen lückenlosen Strom. Deshalb gibt es keine angezeigte Volt-, Zeit- oder Frequenzmessung auf Basis dieser Rohdaten. Der Geräte-Mittelwert in Live bleibt separat gekennzeichnet.
+
+**Referenz merken** legt die aktuelle A-Vorschau als gestrichelte Vergleichskurve hinter die Live-Kurve. Bei abweichenden Einstellungen oder einer unterbrochenen Messung wird die Referenz ausgeblendet. Sie ist kein Bestandteil einer Rohaufnahme.
+
+Die unabhängige Analyse kann auch direkt gestartet werden:
+
+~~~powershell
+pwsh -STA -NoProfile -File .\DS213-Analyse.ps1
+pwsh -STA -NoProfile -File .\DS213-Analyse.ps1 -Demo
+~~~
+
+Bei aktiviertem lokalen Dashboard-Zugriff kann `DS213-Cli.ps1 -ViaDashboard -Action capture` einen ungekürzten Block als JSON lesen. Dieser Befehl schreibt selbst keine Datei und wird nicht automatisch wiederholt.
 
 ## Lokale Schnittstelle für Skripte und Assistenten
 
@@ -55,6 +72,8 @@ Das erste Beispiel liest Status und verfügbare Daten als JSON. Das zweite stell
 pwsh -NoProfile -File .\tests\Transport.Tests.ps1
 pwsh -NoProfile -File .\tests\Worker.Tests.ps1
 pwsh -NoProfile -File .\tests\Paired.Tests.ps1
+pwsh -NoProfile -File .\tests\Capture.Tests.ps1
+pwsh -STA -NoProfile -File .\DS213-Analyse.ps1 -SelfTest
 pwsh -STA -NoProfile -File .\DS213-Dashboard.ps1 -SelfTest
 ```
 

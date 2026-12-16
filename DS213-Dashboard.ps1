@@ -1,6 +1,7 @@
 ﻿[CmdletBinding()]
 param([switch]$Demo,[switch]$SelfTest,[string]$DemoScreenshot,[switch]$LocalInterface)
 $ErrorActionPreference='Stop'
+. (Join-Path $PSScriptRoot 'DS213-Recording.ps1')
 if($DemoScreenshot){$SelfTest=$true}
 if ([Threading.Thread]::CurrentThread.GetApartmentState() -ne 'STA') {
     throw 'Bitte dieses Skript mit PowerShell -STA starten.'
@@ -10,7 +11,7 @@ $doc=[xml][IO.File]::ReadAllText((Join-Path $PSScriptRoot 'DS213-Dashboard.xaml'
 $reader=[System.Xml.XmlNodeReader]::new($doc)
 try { $window=[Windows.Markup.XamlReader]::Load($reader) } finally { $reader.Dispose() }
 $ui=@{}
-foreach($n in 'Badge','ValueA','ValueB','FrameStamp','Plot','PlotFoot','Footer','RunBtn','HoldBtn','TimeBox','TimeBtn','ChannelBox','RangeBox','CouplingBox','ProbeBox','InputBtn','InputInfo','PositionBox','PositionBtn'){
+foreach($n in 'Badge','ValueA','ValueB','FrameStamp','Plot','PlotFoot','Footer','RunBtn','HoldBtn','TimeBox','TimeBtn','ChannelBox','RangeBox','CouplingBox','ProbeBox','InputBtn','InputInfo','PositionBox','PositionBtn','CaptureBtn','AnalyseBtn','ReferenceBtn'){
     $ui[$n]=$window.FindName($n)
     if(-not $ui[$n]){throw "Fehlendes Element: $n"}
 }
@@ -54,12 +55,19 @@ $brushOrange=New-Brush '#FFC780'
 $script:plotWidth=0.0
 $script:plotHeight=0.0
 $script:plotSeries=@()
+$script:reference=$null
+$script:referenceShape=$null
+function Reference-Settings($f) {
+    if(!$f -or !$f.InputA -or !$f.InputB){return ''}
+    return (@($f.TimebaseIndex,$f.OriginalSamples,$f.A.Count,$f.B.Count,$f.InputA.RangeIndex,$f.InputA.CouplingCode,$f.InputB.RangeIndex,$f.InputB.CouplingCode,$f.PositionA,$f.PositionB) -join '/')
+}
 function Draw-Plot {
     $canvas=$ui.Plot
     $w=$canvas.ActualWidth; $h=$canvas.ActualHeight
     if($w -le 3 -or $h -le 3){return}
     if($w -ne $script:plotWidth -or $h -ne $script:plotHeight){
         $canvas.Children.Clear()
+        $script:referenceShape=$null
         # The grid is static until the plot size changes.
         for($i=0;$i -le 10;$i++){
             $l=[Windows.Shapes.Line]::new(); $l.X1=1+($w-2)*$i/10; $l.X2=$l.X1; $l.Y1=1; $l.Y2=$h-1; $l.Stroke=$brushGrid
@@ -76,6 +84,22 @@ function Draw-Plot {
             $line
         })
         $script:plotWidth=$w; $script:plotHeight=$h
+    }
+    if($script:reference -and !$script:referenceShape){
+        $l=[Windows.Shapes.Polyline]::new()
+        $l.Stroke=$brushDim;$l.StrokeThickness=2;$l.Opacity=0.56
+        [Windows.Controls.Panel]::SetZIndex($l,0)
+        $l.StrokeDashArray=[Windows.Media.DoubleCollection]::Parse('4,3')
+        $data=$script:reference.A
+        $points=[Windows.Media.PointCollection]::new([int]$data.Count)
+        for($i=0;$i -lt $data.Count;$i++){
+            $points.Add([Windows.Point]::new(1+($w-2)*$i/($data.Count-1),1+($h-2)*(255-[int]$data[$i])/255))
+        }
+        $points.Freeze();$l.Points=$points
+        $canvas.Children.Insert(20,$l);$script:referenceShape=$l
+    }
+    if($script:referenceShape){
+        $script:referenceShape.Visibility=if($script:reference -and $script:curvesFresh -and $script:reference.Settings -ceq (Reference-Settings $script:frame)){'Visible'}else{'Collapsed'}
     }
     $opacity=if($script:curvesFresh){1.0}else{0.38}
     $dy=($h-2)/255.0
@@ -175,6 +199,8 @@ function Present-Frame($f){
     $script:priorInput=$f.InputA
     $ui.RunBtn.IsEnabled=$armed -and -not $f.Running
     $ui.HoldBtn.IsEnabled=$armed -and !!$f.Running
+    $ui.ReferenceBtn.IsEnabled=$script:curvesFresh -or !!$script:reference
+    $ui.CaptureBtn.IsEnabled=$armed -and !!$f.Running -and ($isDemo -or $f.SupportsCapture) -and !$script:captureBusy
     $ui.TimeBtn.IsEnabled=$armed -and !!$f.Running
     $ui.TimeBox.IsEnabled=$armed -and !!$f.Running
     foreach($name in 'ChannelBox','RangeBox','CouplingBox','ProbeBox'){$ui[$name].IsEnabled=!!$inputAvailable}
@@ -228,6 +254,17 @@ function Present-Frame($f){
     }else{$ui.InputInfo.Text=''}
     Draw-Plot
 }
+$ui.ReferenceBtn.Add_Click({
+    if($script:reference){
+        $script:reference=$null
+        if($script:referenceShape){$ui.Plot.Children.Remove($script:referenceShape);$script:referenceShape=$null}
+        $ui.ReferenceBtn.Content='Referenz merken'
+    }elseif($script:curvesFresh){
+        $script:reference=[pscustomobject]@{A=[byte[]]@($script:cachedA);Settings=(Reference-Settings $script:frame)}
+        $ui.ReferenceBtn.Content='A-Referenz lösen'
+    }
+    Draw-Plot
+})
 $ui.Plot.Add_SizeChanged({ Draw-Plot })
 $ui.ChannelBox.Add_SelectionChanged({ Sync-Input })
 $ui.ProbeBox.Add_SelectionChanged({
@@ -259,6 +296,47 @@ $ui.PositionBtn.Add_Click({
     }else{$script:message='Position muss eine ganze Zahl von 5 bis 195 sein.'}
 })
 
+function Start-Analysis([string]$Path) {
+    $psi=[Diagnostics.ProcessStartInfo]::new()
+    $psi.FileName=(Get-Command pwsh).Source
+    $psi.CreateNoWindow=$true
+    foreach($a in '-NoProfile','-STA','-File',(Join-Path $PSScriptRoot 'DS213-Analyse.ps1')){$psi.ArgumentList.Add($a)}
+    if($Path){$psi.ArgumentList.Add('-Path');$psi.ArgumentList.Add($Path)}
+    $null=[Diagnostics.Process]::Start($psi)
+}
+function Capture-DemoFrame($f){
+    $d=ConvertTo-Ds213Recording ([ordered]@{
+        Format='ds213.raw-pair.v1';Origin='demo';ReceivedUtc=[datetime]::UtcNow.ToString('O');Publication=$script:simTick
+        Count=$f.A.Count;TimebaseIndex=$f.TimebaseIndex
+        RangeA=$f.InputA.RangeIndex;CouplingA=$f.InputA.CouplingCode;RangeB=$f.InputB.RangeIndex;CouplingB=$f.InputB.CouplingCode
+        PositionA=$f.PositionA;PositionB=$f.PositionB;A=$f.A;B=$f.B
+    })
+    $d
+}
+function Save-Capture($Data){
+    $dlg=[Microsoft.Win32.SaveFileDialog]::new()
+    $dlg.Filter='DS213-Aufnahme (*.ds213rec)|*.ds213rec';$dlg.DefaultExt='.ds213rec';$dlg.AddExtension=$true
+    $dlg.FileName='DS213-'+[datetime]::Now.ToString('yyyyMMdd-HHmmss')
+    if($dlg.ShowDialog($window)){
+        Export-Ds213Recording $Data $dlg.FileName -Overwrite
+        $script:message='Messblock gespeichert.'
+        Start-Analysis $dlg.FileName
+    }else{$script:message='Messblock nicht gespeichert.'}
+}
+$script:captureBusy=$false
+$script:activeCapture=$false
+$ui.AnalyseBtn.Add_Click({try{Start-Analysis}catch{$script:message='Offline-Analyse ließ sich nicht öffnen.'}})
+$ui.CaptureBtn.Add_Click({
+    if($script:captureBusy -or $script:pending){return}
+    if($Demo){
+        try{Save-Capture (Capture-DemoFrame $script:frame)}catch{$script:message='Demo konnte nicht gespeichert werden.'}
+        return
+    }
+    if(!$script:frame.SupportsCapture -or !$script:frame.Running){return}
+    $script:captureBusy=$true;$ui.CaptureBtn.IsEnabled=$false
+    $script:pending=[pscustomobject]@{Kind='Capture';Arguments=@{}}
+})
+
 # USB calls can block on driver timeouts: use a single persistent background runspace.
 # No networking, no background USB commands queued across disconnects or unlocks.
 function Start-Worker([string]$path=(Join-Path $PSScriptRoot 'DS213-Transport.ps1')) {
@@ -288,6 +366,7 @@ function Take-LocalRequest {
 function Finish-LocalRequest($Pending,$Result,[bool]$Simulation=$false){
     if(!$Pending -or !$Pending.Request.Active){return}
     $response=[ordered]@{Ok=[bool]$Result.CommandOk;Demo=$Simulation;Frame=$Result.Frame}
+    if($Result.Capture){$response.Capture=$Result.Capture}
     if(!$response.Ok){$response.Error=if($Result.CommandMessage){$Result.CommandMessage}else{'USB antwortet nicht.'}}
     $Pending.Request.Complete(($response | ConvertTo-Json -Depth 7 -Compress))
 }
@@ -295,14 +374,16 @@ function Storage-Tick {
     if($Demo -or $SelfTest){
         if($script:pending){ Apply-SimulationControl $script:pending; $script:pending=$null; $script:message='Demo-Einstellung übernommen.' }
         $local=Take-LocalRequest
-        if($local -and $local.Request.Active -and $local.Command.Kind -ne 'Frame'){ Apply-SimulationControl $local.Command }
+        if($local -and $local.Request.Active -and $local.Command.Kind -notin 'Frame','Capture'){ Apply-SimulationControl $local.Command }
         $f=Get-SimulationFrame
         Present-Frame $f
-        Finish-LocalRequest $local ([pscustomobject]@{Frame=$f;CommandOk=$true}) $true
+        $simCapture=if($local -and $local.Command.Kind -eq 'Capture' -and $f.Running){Capture-DemoFrame $f}
+        Finish-LocalRequest $local ([pscustomobject]@{Frame=$f;CommandOk=(!$local -or $local.Command.Kind -ne 'Capture' -or !!$simCapture);Capture=$simCapture;CommandMessage='Demo-Messung angehalten.'}) $true
         return
     }
     if($script:job -and -not $script:job.IsCompleted){
         if($script:cycleAge.ElapsedMilliseconds -gt 1400 -and $script:current -ne 'Stale'){
+            if($script:pending -and $script:pending.Kind -eq 'Capture'){$script:captureBusy=$false}
             $script:pending=$null
             Present-Frame ([pscustomobject]@{State='Stale'})
         }
@@ -314,10 +395,15 @@ function Storage-Tick {
             if($items.Count -ne 1){throw 'Unerwartete Transportantwort'}
             $o=$items[0]
             if($o.CommandMessage){$script:message=$o.CommandMessage}
+            if($script:activeCapture) {
+                if($o.Capture){try{Save-Capture $o.Capture}catch{$script:message='Aufnahme konnte nicht gespeichert werden.'}}
+                $script:captureBusy=$false;$script:activeCapture=$false
+            }
             Present-Frame $o.Frame
-            if($o.Frame.State -notin 'Live','Ready'){ $script:pending=$null }
+            if($o.Frame.State -notin 'Live','Ready'){ if($script:pending -and $script:pending.Kind -eq 'Capture'){$script:captureBusy=$false}; $script:pending=$null }
             Finish-LocalRequest $script:activeLocal $o
         } catch {
+            $script:captureBusy=$false;$script:activeCapture=$false
             $script:message='USB antwortet nicht.'
             $f=[pscustomobject]@{State='Error'}
             Present-Frame $f
@@ -329,6 +415,7 @@ function Storage-Tick {
         $script:worker.Streams.Error.Clear()
     }
     $c=$script:pending
+    $script:activeCapture=($c -and $c.Kind -eq 'Capture')
     $script:pending=$null
     if(!$c){
         $script:activeLocal=Take-LocalRequest
@@ -346,6 +433,13 @@ if($SelfTest){
     $window.Content.Measure([Windows.Size]::new(1080,710));$window.Content.Arrange([Windows.Rect]::new(0,0,1080,710));$window.Content.UpdateLayout()
     Storage-Tick
     if($ui.Badge.Text -notmatch 'LIVE.*DEMO' -or $ui.ValueA.Text -notmatch '353' -or $ui.Plot.Children.Count -ne 22){throw "Erster Frame nicht vollständig: $($ui.Badge.Text), $($ui.ValueA.Text), $($ui.Plot.Children.Count)"}
+    $clickArgs=[Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent)
+    $ui.ReferenceBtn.RaiseEvent($clickArgs)
+    if(!$script:referenceShape -or $script:referenceShape.Visibility -ne 'Visible' -or $ui.Plot.Children.Count -ne 23){throw 'Referenzkurve fehlt'}
+    Request-Control Position @{Channel=0;Position=112};Storage-Tick
+    if($script:referenceShape.Visibility -ne 'Collapsed'){throw 'Inkompatible Referenz angezeigt'}
+    $ui.ReferenceBtn.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+    if($script:referenceShape -or $ui.Plot.Children.Count -ne 22){throw 'Referenz nicht entfernt'}
     Present-Frame ([pscustomobject]@{State='Stale'})
     if($script:curvesFresh -or $ui.RunBtn.IsEnabled -or $ui.InputBtn.IsEnabled -or $ui.FrameStamp.Text -notmatch 'nicht live'){throw 'Stale USB state displayed as live or controllable'}
     Storage-Tick
@@ -404,6 +498,8 @@ if($SelfTest){
         }finally{$client.Dispose()}
     }
     try{
+        $capture=Invoke-TestDashboardClient '{"Action":"capture","Arguments":{}}'
+        if(!$capture.Ok -or !$capture.Demo -or $capture.Capture.Origin -ne 'demo' -or $capture.Capture.Count -ne 353 -or ($capture.Capture.A -join ',') -cne ($capture.Frame.A -join ',')){throw 'Demoaufnahme passt nicht zur Kurve'}
         $frame=Invoke-TestDashboardClient '{"Action":"frame","Arguments":{}}'
         if(!$frame.Ok -or !$frame.Demo -or $frame.Frame.State -ne 'Live'){throw 'Lokales Demo-Frame fehlt'}
         $position=Invoke-TestDashboardClient '{"Action":"position","Arguments":{"Channel":0,"Position":101}}'

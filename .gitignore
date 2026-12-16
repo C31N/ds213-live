@@ -20,3 +20,6 @@
 !/Ds213LocalPipe.cs
 !/DS213-Live.cmd
 !/DS213-UiWorker.ps1
+
+!/DS213-Analyse.ps1
+!/DS213-Recording.ps1
