@@ -16,3 +16,5 @@
 !/DS213-Cli.ps1
 !/DS213-Dashboard.xaml
 !/docs/dashboard-demo.png
+!/DS213-LocalProtocol.ps1
+!/Ds213LocalPipe.cs

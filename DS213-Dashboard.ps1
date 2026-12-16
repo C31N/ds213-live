@@ -1,5 +1,5 @@
 ﻿[CmdletBinding()]
-param([switch]$Demo,[switch]$SelfTest,[string]$DemoScreenshot)
+param([switch]$Demo,[switch]$SelfTest,[string]$DemoScreenshot,[switch]$LocalInterface)
 $ErrorActionPreference='Stop'
 if($DemoScreenshot){$SelfTest=$true}
 if ([Threading.Thread]::CurrentThread.GetApartmentState() -ne 'STA') {
@@ -255,10 +255,29 @@ function Start-Worker([string]$path=(Join-Path $PSScriptRoot 'DS213-Transport.ps
     if($script:worker.HadErrors){throw 'USB-Transport konnte nicht geladen werden.'}
     $script:worker.Commands.Clear()
 }
+function Take-LocalRequest {
+    if(!$script:localServer){return}
+    $r=$script:localServer.Take()
+    if(!$r){return}
+    try {
+        $command=ConvertFrom-Ds213LocalCommand $r.Json
+        [pscustomobject]@{Request=$r;Command=$command}
+    } catch { $r.Complete('{"Ok":false,"Error":"Ungültiger lokaler Befehl."}') }
+}
+function Finish-LocalRequest($Pending,$Result,[bool]$Simulation=$false){
+    if(!$Pending -or !$Pending.Request.Active){return}
+    $response=[ordered]@{Ok=[bool]$Result.CommandOk;Demo=$Simulation;Frame=$Result.Frame}
+    if(!$response.Ok){$response.Error=if($Result.CommandMessage){$Result.CommandMessage}else{'USB antwortet nicht.'}}
+    $Pending.Request.Complete(($response | ConvertTo-Json -Depth 7 -Compress))
+}
 function Storage-Tick {
     if($Demo -or $SelfTest){
         if($script:pending){ Apply-SimulationControl $script:pending; $script:pending=$null; $script:message='Demo-Einstellung übernommen.' }
-        Present-Frame (Get-SimulationFrame)
+        $local=Take-LocalRequest
+        if($local -and $local.Request.Active -and $local.Command.Kind -ne 'Frame'){ Apply-SimulationControl $local.Command }
+        $f=Get-SimulationFrame
+        Present-Frame $f
+        Finish-LocalRequest $local ([pscustomobject]@{Frame=$f;CommandOk=$true}) $true
         return
     }
     if($script:job -and -not $script:job.IsCompleted){return}
@@ -269,36 +288,54 @@ function Storage-Tick {
             $o=$items[0]
             if($o.CommandMessage){$script:message=$o.CommandMessage}
             Present-Frame $o.Frame
-        } catch { $script:message='USB antwortet nicht.'; Present-Frame ([pscustomobject]@{State='Error'}) }
+            Finish-LocalRequest $script:activeLocal $o
+        } catch {
+            $script:message='USB antwortet nicht.'
+            $f=[pscustomobject]@{State='Error'}
+            Present-Frame $f
+            Finish-LocalRequest $script:activeLocal ([pscustomobject]@{Frame=$f;CommandOk=$false;CommandMessage=$script:message})
+        }
+        $script:activeLocal=$null
         $script:job=$null
         $script:worker.Commands.Clear()
         $script:worker.Streams.Error.Clear()
     }
     $c=$script:pending
     $script:pending=$null
+    if(!$c){
+        $script:activeLocal=Take-LocalRequest
+        if($script:activeLocal){$c=$script:activeLocal.Command}
+    }
     # A user action is sent at most once; never replayed on reconnection.
     $null=$script:worker.AddScript({
-        param($Requested)
+        param($Requested,$LocalRequest)
         $ErrorActionPreference='Stop'
         $msg=''
+        $ok=$true
+        if($LocalRequest -and $Requested.Kind -ne 'Frame' -and (!$LocalRequest.Active -or $null -eq $script:device)){
+            return [pscustomobject]@{Frame=[pscustomobject]@{State='NoDevice'};CommandOk=$false;CommandMessage='Keine aktive USB-Verbindung für den Befehl.'}
+        }
         if($null -eq $script:device){
             try {$script:device=Open-Ds213}
             catch {return [pscustomobject]@{Frame=[pscustomobject]@{State='NoDevice'};CommandMessage=''}}
             if($null -eq $script:device){return [pscustomobject]@{Frame=[pscustomobject]@{State='NoDevice'};CommandMessage=''}}
         }
         try {
-            if($Requested){
-                try { $null=Set-Ds213Control -Device $script:device -Kind $Requested.Kind -Arguments $Requested.Arguments; $msg='Einstellung bestätigt.' }
-                catch { $msg='Einstellung nicht bestätigt. Bitte Gerätestatus prüfen.' }
+            if($Requested -and $Requested.Kind -ne 'Frame'){
+                if($LocalRequest -and !$LocalRequest.Active){$ok=$false;$msg='Befehl abgelaufen.'}
+                else{
+                    try { $null=Set-Ds213Control -Device $script:device -Kind $Requested.Kind -Arguments $Requested.Arguments; $msg='Einstellung bestätigt.' }
+                    catch { $ok=$false; $msg='Einstellung nicht bestätigt. Bitte Gerätestatus prüfen.' }
+                }
             }
             $f=Read-Ds213Frame -Device $script:device
-            [pscustomobject]@{Frame=$f;CommandMessage=$msg}
+            [pscustomobject]@{Frame=$f;CommandMessage=$msg;CommandOk=$ok}
         } catch {
             try {$null=Close-Ds213 -Device $script:device} catch {}
             $script:device=$null
             [pscustomobject]@{Frame=[pscustomobject]@{State='Error'};CommandMessage='USB-Verbindung wird neu geprüft.'}
         }
-    }).AddArgument($c)
+    }).AddArgument($c).AddArgument($(if($script:activeLocal){$script:activeLocal.Request}else{$null}))
     $script:job=$script:worker.BeginInvoke()
 }
 if($SelfTest){
@@ -340,15 +377,73 @@ if($SelfTest){
         if($script:worker){$script:worker.Dispose()}; if($script:workerRunspace){$script:workerRunspace.Dispose()}
         if(Test-Path -LiteralPath $tmp){Remove-Item -LiteralPath $tmp}
     }
+    . (Join-Path $PSScriptRoot 'DS213-LocalProtocol.ps1')
+    Add-Type -Path (Join-Path $PSScriptRoot 'Ds213LocalPipe.cs')
+    $script:simRun=$true
+    $script:localServer=[Ds213LocalPipe]::new()
+    function Invoke-TestDashboardClient($Json) {
+        $client=[PowerShell]::Create()
+        try {
+            $null=$client.AddScript({param($line) [Ds213LocalPipe]::Call($line)}).AddArgument($Json)
+            $async=$client.BeginInvoke()
+            for($k=0;$k -lt 100 -and !$async.IsCompleted;$k++){
+                Storage-Tick
+                [void]$async.AsyncWaitHandle.WaitOne(35)
+            }
+            if(!$async.IsCompleted){throw 'Lokaler Client hat keine Antwort erhalten.'}
+            $output=@($client.EndInvoke($async))
+            if($client.HadErrors -or $output.Count -ne 1){throw ('Lokaler Client fehlgeschlagen: '+($client.Streams.Error | Out-String))}
+            $output[0] | ConvertFrom-Json
+        }finally{$client.Dispose()}
+    }
+    try{
+        $frame=Invoke-TestDashboardClient '{"Action":"frame","Arguments":{}}'
+        if(!$frame.Ok -or !$frame.Demo -or $frame.Frame.State -ne 'Live'){throw 'Lokales Demo-Frame fehlt'}
+        $position=Invoke-TestDashboardClient '{"Action":"position","Arguments":{"Channel":0,"Position":101}}'
+        if(!$position.Ok -or $position.Frame.PositionA -ne 101){throw 'Lokale Demo-Position nicht bestätigt'}
+        $invalid=Invoke-TestDashboardClient '{"Action":"position","Arguments":{"Channel":0,"Position":999}}'
+        if($invalid.Ok){throw 'Ungültige lokale Position angenommen'}
+        $unknown=Invoke-TestDashboardClient '{"Action":"shell","Arguments":{}}'
+        if($unknown.Ok){throw 'Nicht unterstützte lokale Aktion angenommen'}
+        $cli=[PowerShell]::Create()
+        try {
+            $null=$cli.AddScript({
+                param($ScriptPath)
+                $childOut=& pwsh -NoLogo -NoProfile -File $ScriptPath -ViaDashboard -Action frame
+                if($LASTEXITCODE){throw ('CLI meldet Fehler: '+$childOut)}
+                $childOut
+            }).AddArgument((Join-Path $PSScriptRoot 'DS213-Cli.ps1'))
+            $job=$cli.BeginInvoke()
+            for($k=0;$k -lt 100 -and !$job.IsCompleted;$k++){
+                Storage-Tick
+                [void]$job.AsyncWaitHandle.WaitOne(35)
+            }
+            if(!$job.IsCompleted){throw 'CLI erhielt keine Antwort'}
+            $o=@($cli.EndInvoke($job))
+            if($cli.HadErrors -or $o.Count -ne 1){throw ('CLI-Test scheiterte: '+($cli.Streams.Error | Out-String))}
+            $c=$o[0] | ConvertFrom-Json
+            if(!$c.Ok -or !$c.Demo -or $c.Frame.PositionA -ne 101){throw 'CLI und Dashboard sehen nicht denselben Zustand'}
+        }finally{$cli.Dispose()}
+    }finally{
+        $script:localServer.Dispose()
+        $script:localServer=$null
+    }
     'DS213_DASHBOARD_SELFTEST_OK'
     return
 }
 if(!$Demo){Start-Worker}
+if($LocalInterface){
+    . (Join-Path $PSScriptRoot 'DS213-LocalProtocol.ps1')
+    Add-Type -Path (Join-Path $PSScriptRoot 'Ds213LocalPipe.cs')
+    $script:localServer=[Ds213LocalPipe]::new()
+    $window.Title += ' · lokale Schnittstelle aktiv'
+}
 $timer=[Windows.Threading.DispatcherTimer]::new()
 $timer.Interval=[TimeSpan]::FromMilliseconds(400)
 $timer.Add_Tick({try {Storage-Tick} catch {$script:message='Darstellungs- oder Verbindungsfehler.'}})
 $window.Add_Closed({
     $timer.Stop()
+    if($script:localServer){$script:localServer.Dispose()}
     if($script:worker){
         if($script:job){
             try{$script:worker.Stop()}catch{}

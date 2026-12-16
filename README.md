@@ -19,13 +19,27 @@ Das Dashboard zeigt A/B-Kurven, Start/Stopp, Zeitbasis sowie Kanalbereich und AC
 
 ## Lokale Schnittstelle für Skripte und Assistenten
 
-Das Dashboard schließen, bevor das CLI zugreift. WinUSB wird von genau einem Prozess gleichzeitig verwendet. Kein Dienst, keine TCP-/HTTP-Schnittstelle, kein Cloudzugriff. Die physische Freigabe am DS213 erfolgt mit **■ + ●** und läuft nach 60 Sekunden ab.
+WinUSB wird von genau einem Prozess gleichzeitig verwendet. Bei geöffnetem Dashboard: Mit `-LocalInterface` starten und vom CLI `-ViaDashboard` verwenden. Das Dashboard hält den USB-Zugriff und bearbeitet Anfragen in derselben Reihenfolge wie seine Bedienelemente. Die lokale Named Pipe ist standardmäßig aus, nur für denselben Windows-Benutzer freigegeben und lehnt entfernte Clients ab. Kein TCP-/HTTP-Port und kein Cloudserver. Ohne Dashboard kann das CLI direkt auf das DS213 zugreifen. Ein Fehler im Dashboard-Modus führt nicht zu einem direkten USB-Ersatzversuch. Die physische Freigabe am DS213 erfolgt mit **■ + ●** und läuft nach 60 Sekunden ab.
 
 ```powershell
 pwsh -NoProfile -File .\DS213-Cli.ps1 -Action frame
 pwsh -NoProfile -File .\DS213-Cli.ps1 -Action input -Channel 0 -RangeIndex 8 -CouplingCode 1
 pwsh -NoProfile -File .\DS213-Cli.ps1 -Action position -Channel 0 -Position 95
 ```
+
+Bei geöffnetem Dashboard (erstes Terminal):
+
+```powershell
+pwsh -STA -NoProfile -File .\DS213-Dashboard.ps1 -LocalInterface
+```
+
+Im zweiten Terminal:
+
+```powershell
+pwsh -NoProfile -File .\DS213-Cli.ps1 -ViaDashboard -Action frame
+```
+
+Beim Start mit `-Demo -LocalInterface` liefert die Schnittstelle ausschließlich ausdrücklich als Demo gekennzeichnete Daten. Bei einer fehlgeschlagenen Einstellungsbestätigung den Gerätezustand abfragen statt denselben Befehl blind zu wiederholen.
 
 Das erste Beispiel liest Status und verfügbare Daten als JSON. Das zweite stellt Kanal A auf DC und 5 V/div bei ×1; die Änderung wird zurückgelesen. Das dritte positioniert Kanal A bei unterstützter Firmware. Weitere Aktionen: `run`, `hold`, `timebase -Index 0..21` (einen einzelnen Index angeben).
 
