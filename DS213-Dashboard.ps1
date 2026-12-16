@@ -306,6 +306,8 @@ if($SelfTest){
     Storage-Tick
     if($ui.Badge.Text -notmatch 'LIVE.*DEMO' -or $ui.ValueA.Text -notmatch '353' -or $ui.Plot.Children.Count -ne 22){throw "Erster Frame nicht vollständig: $($ui.Badge.Text), $($ui.ValueA.Text), $($ui.Plot.Children.Count)"}
     if($DemoScreenshot){
+        $window.Content.UpdateLayout()
+        $null=$window.Dispatcher.Invoke([Windows.Threading.DispatcherPriority]::Render,[action]{})
         $rt=[Windows.Media.Imaging.RenderTargetBitmap]::new(1080,710,96,96,[Windows.Media.PixelFormats]::Pbgra32)
         $rt.Render($window.Content)
         $encoder=[Windows.Media.Imaging.PngBitmapEncoder]::new()

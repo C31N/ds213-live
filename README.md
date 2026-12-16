@@ -11,6 +11,8 @@ Voraussetzung ist Windows mit PowerShell 7 (64 Bit) und WPF. Zum Ausprobieren oh
 pwsh -STA -NoProfile -File .\DS213-Dashboard.ps1 -Demo
 ```
 
+![Demo des Windows-Dashboards mit zwei synthetischen Kurven](docs/dashboard-demo.png)
+
 Die Demo verwendet ausdrücklich gekennzeichnete künstliche Daten. Für Hardware `-Demo` weglassen. Die Anwendung benötigt ein **kompatibles USB-Laborprofil**. Die gewöhnliche Hersteller-Firmware unterstützt diesen Modus nicht. Dieses Repository veröffentlicht weder Firmware-Binärdateien noch einen Ersatz für die Hersteller-Firmware.
 
 Das Dashboard zeigt A/B-Kurven, Start/Stopp, Zeitbasis sowie Kanalbereich und AC/DC-Kopplung. Wenn die Firmware die Funktionen anbietet, zeigt es auch Vavg separat an und kann die vertikale Kurvenposition setzen. Die Kurven selbst sind **ADC-Rohwerte**. A und B werden nacheinander abgeholt; das ist kein verlustfreier Oszilloskop-Datenstrom oder ein Zusicherungsniveau für Phasenmessungen.
