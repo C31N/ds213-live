@@ -1,0 +1,15 @@
+*
+!/.gitignore
+!/README.md
+!/LICENSE
+!/DS213-Dashboard.ps1
+!/DS213-Transport.ps1
+!/Ds213WinUsbHost.cs
+!/docs/
+!/docs/*.md
+!/tests/
+!/tests/*.ps1
+!/ui/
+!/ui/*.html
+!/ui/*.js
+!/ui/*.css
