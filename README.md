@@ -87,7 +87,19 @@ Das erste Beispiel liest Status und verfügbare Daten als JSON. Das zweite stell
 
 Aufnahmen aus Laborprofil **0226** enthalten A/B (ADC) und C/D (0/1) in einem Fenster mit denselben Sampleindizes. Die Offline-Analyse zeigt C/D als Treppenlinien; CSV enthält zusätzlich `c_logic` und `d_logic`. Aufnahmen aus 0225 bleiben lesbar und erhalten keine erfundenen C/D-Spuren. Das ist blockweise Erfassung, kein kontinuierlicher Logik-Mitschnitt.
 
-Unter **C/D-Protokolldecoder** kannst du je Aufnahme I²C (7-Bit-Adresse, ACK/NACK, C/D-Rollen umkehrbar) oder UART 8N1 (C oder D) lesen. Für UART gib **Samples/Bit** ein, keine Baudrate. Der Decoder setzt sich an USB-Grenzen nicht zurück, weil er erst nach vollständiger Prüfung des Blocks startet. Zwischen Messfenstern werden weder Daten noch Protokollzustände verbunden. Absolute Abtastzeit, SPI und analoge Schwellwertkanäle sind damit nicht freigegeben.
+Unter **C/D-Protokolldecoder** kannst du je Aufnahme I²C (7-Bit-Adresse, ACK/NACK, C/D-Rollen umkehrbar) oder UART 8N1 (C oder D) lesen. Für UART gib **Samples/Bit** ein, keine Baudrate. Der Decoder setzt sich an USB-Grenzen nicht zurück, weil er erst nach vollständiger Prüfung des Blocks startet. Zwischen Messfenstern werden weder Daten noch Protokollzustände verbunden. Die absolute Abtastzeit und elektrische Schwellwerte sind nicht kalibriert.
+
+### SPI (8 Bit, eine Datenrichtung)
+
+In der Offline-Analyse unter **Protokolldecoder** SPI wählen. C und D sind Takt und Daten, bei Bedarf vertauschbar. CS wird aus der aufgezeichneten Gleichspannungsspur A oder B über zwei einzutragende ADC-Schwellen gebildet. Die obere und untere Schwelle müssen die tatsächlich aufgezeichneten Pegel trennen. Im Bereich zwischen den Schwellen hält der Decoder den letzten stabilen Zustand. Standard ist die untere Schwelle aktiv; für invertierte Pegel kann **Obere Schwelle aktiv** gewählt werden. Die Rohwerte sind keine Voltangaben.
+
+Modus 0–3 und MSB/LSB zuerst sind wählbar ([SPI-Modustabelle](https://onlinedocs.microchip.com/oxy/GUID-A9964E93-D46C-42E6-98D2-4ED783ABB2CE-en-US-2/GUID-0E901CC4-8D8D-458D-8FF5-8898F0C41259.html)). Ein Rahmen zählt nur, wenn beide CS-Flanken und alle vollständigen Bytes in derselben Aufnahme liegen. Gleichzeitige, zu enge oder instabile Takt-/Datenübergänge werden konservativ abgewiesen. Es gibt keinen Busmitschnitt über Aufnahmegrenzen hinweg und keine gleichzeitige MOSI/MISO-Decodierung. Ein echter SPI-Bus wurde noch nicht abgenommen.
+
+```powershell
+pwsh -NoProfile -File .\DS213-Decode.ps1 -Path <aufnahme.ds213rec> -Protocol Spi8 -Channel C -SelectChannel A -SpiMode 0 -SelectLow 80 -SelectHigh 165
+```
+
+Die Zahlen im Beispiel gelten nur für das synthetische Signal. Passe sie an das aufgezeichnete CS-Signal an.
 
 ### Flankentrigger vom PC (Laborprofil 0227)
 
@@ -110,6 +122,7 @@ pwsh -NoProfile -File .\tests\Series.Tests.ps1
 pwsh -NoProfile -File .\tests\Period.Tests.ps1
 pwsh -NoProfile -File .\tests\LogicCapture.Tests.ps1
 pwsh -NoProfile -File .\tests\LogicDecode.Tests.ps1
+pwsh -NoProfile -File .\tests\SpiDecode.Tests.ps1
 pwsh -STA -NoProfile -File .\DS213-Analyse.ps1 -SelfTest
 pwsh -STA -NoProfile -File .\DS213-Dashboard.ps1 -SelfTest
 ```
