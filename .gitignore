@@ -13,3 +13,5 @@
 !/ui/*.html
 !/ui/*.js
 !/ui/*.css
+!/DS213-Cli.ps1
+!/DS213-Dashboard.xaml

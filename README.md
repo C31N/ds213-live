@@ -1,16 +1,45 @@
 # DS213 Live
 
-Experimentelle, lokale Windows-Bedienoberfläche für das Miniware DS213. Das Projekt ist unabhängig vom Hersteller.
+Lokale Windows-Oberfläche und PowerShell-Schnittstelle für das Miniware DS213. Unabhängiges Projekt, nicht vom Hersteller freigegeben.
 
-**Status:** Entwicklungsvorschau. Die Windows-Liveanzeige und Fernbedienung werden für ein separates USB-Laborprofil entwickelt. Mit unveränderter Hersteller-Firmware ist dieses Profil nicht verfügbar. Dieses Repository verteilt weder Hersteller-Firmware noch gerätegebundene Test-Firmware.
 
-## Geplanter Funktionsumfang
+## Oberfläche starten
 
-- Getrennte Live-Kurven für die analogen Kanäle A und B, mit klarer Anzeige bei gesperrtem oder unterbrochenem Datenstrom.
-- Messbereich, AC/DC-Kopplung, Zeitbasis und Start/Stopp unter Windows steuern.
-- Korrekt gekennzeichnete ADC-Rohwerte und getrennte, als ungeprüft markierte DS213-Spannungswerte.
-- Lokale Freigabe am Gerät; kein Cloudserver, kein Netzwerkzugriff für den USB-Datenstrom.
+Voraussetzung ist Windows mit PowerShell 7 (64 Bit) und WPF. Zum Ausprobieren ohne Gerät im Projektordner:
 
-Ein Tastkopfschalter wird weiterhin von Hand umgelegt. Das Projekt ist kein kalibriertes Messsystem und nicht zur Überprüfung gefährlicher Spannungen gedacht.
+```powershell
+pwsh -STA -NoProfile -File .\DS213-Dashboard.ps1 -Demo
+```
 
-**Datenschutz:** Keine Seriennummern, Kalibrierdateien, Mitschnitte oder privaten Firmware-Binärdateien in Issues oder Pull Requests hochladen.
+Die Demo verwendet ausdrücklich gekennzeichnete künstliche Daten. Für Hardware `-Demo` weglassen. Die Anwendung benötigt ein **kompatibles USB-Laborprofil**. Die gewöhnliche Hersteller-Firmware unterstützt diesen Modus nicht. Dieses Repository veröffentlicht weder Firmware-Binärdateien noch einen Ersatz für die Hersteller-Firmware.
+
+Das Dashboard zeigt A/B-Kurven, Start/Stopp, Zeitbasis sowie Kanalbereich und AC/DC-Kopplung. Wenn die Firmware die Funktionen anbietet, zeigt es auch Vavg separat an und kann die vertikale Kurvenposition setzen. Die Kurven selbst sind **ADC-Rohwerte**. A und B werden nacheinander abgeholt; das ist kein verlustfreier Oszilloskop-Datenstrom oder ein Zusicherungsniveau für Phasenmessungen.
+
+## Lokale Schnittstelle für Skripte und Assistenten
+
+Das Dashboard schließen, bevor das CLI zugreift. WinUSB wird von genau einem Prozess gleichzeitig verwendet. Kein Dienst, keine TCP-/HTTP-Schnittstelle, kein Cloudzugriff. Die physische Freigabe am DS213 erfolgt mit **■ + ●** und läuft nach 60 Sekunden ab.
+
+```powershell
+pwsh -NoProfile -File .\DS213-Cli.ps1 -Action frame
+pwsh -NoProfile -File .\DS213-Cli.ps1 -Action input -Channel 0 -RangeIndex 8 -CouplingCode 1
+pwsh -NoProfile -File .\DS213-Cli.ps1 -Action position -Channel 0 -Position 95
+```
+
+Das erste Beispiel liest Status und verfügbare Daten als JSON. Das zweite stellt Kanal A auf DC und 5 V/div bei ×1; die Änderung wird zurückgelesen. Das dritte positioniert Kanal A bei unterstützter Firmware. Weitere Aktionen: `run`, `hold`, `timebase -Index 0..21` (einen einzelnen Index angeben).
+
+- Kanal: 0 = A, 1 = B.
+- Bereichsindex bei ×1: 0–9 entsprechen 10 mV, 20 mV, 50 mV, 100 mV, 200 mV, 500 mV, 1 V, 2 V, 5 V und 10 V pro Division.
+- Kopplung: 1 = DC ×1, 2 = AC ×1, 3 = DC ×10, 4 = AC ×10. Beim Wechsel der Tastkopfeinstellung muss der physische Schalter am Tastkopf zum ausgewählten Faktor passen. Nur nach eigener Prüfung `-ProbeSwitchMatches` angeben.
+- Kurvenposition: 5–195, nur für unterstützte Firmware und während der Abtastung.
+- JSON mit `State=Locked` enthält keine Messdaten. Nicht unterstützte oder ungültige Vavg-Werte sind `null`. Der USB-Treiber quittiert nur unterstützte Befehle; Erfolg ist kein Kalibriernachweis.
+
+## Tests
+
+```powershell
+pwsh -NoProfile -File .\tests\Transport.Tests.ps1
+pwsh -STA -NoProfile -File .\DS213-Dashboard.ps1 -SelfTest
+```
+
+Die Software ist experimentell. Angezeigte Spannungen nicht für sicherheitsrelevante Messungen verwenden. Keine Netzspannung oder unbekannt geerdeten Schaltungen anschließen.
+
+Keine gerätespezifischen Kalibrierdateien, Seriennummern, Lizenzdaten, privaten Firmware-Dateien oder Messmitschnitte in Issues und Pull Requests hochladen.

@@ -1,0 +1,362 @@
+﻿[CmdletBinding()]
+param([switch]$Demo,[switch]$SelfTest,[string]$DemoScreenshot)
+$ErrorActionPreference='Stop'
+if($DemoScreenshot){$SelfTest=$true}
+if ([Threading.Thread]::CurrentThread.GetApartmentState() -ne 'STA') {
+    throw 'Bitte dieses Skript mit PowerShell -STA starten.'
+}
+Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase
+$doc=[xml][IO.File]::ReadAllText((Join-Path $PSScriptRoot 'DS213-Dashboard.xaml'))
+$reader=[System.Xml.XmlNodeReader]::new($doc)
+try { $window=[Windows.Markup.XamlReader]::Load($reader) } finally { $reader.Dispose() }
+$ui=@{}
+foreach($n in 'Badge','ValueA','ValueB','FrameStamp','Plot','PlotFoot','Footer','RunBtn','HoldBtn','TimeBox','TimeBtn','ChannelBox','RangeBox','CouplingBox','ProbeBox','InputBtn','InputInfo','PositionBox','PositionBtn'){
+    $ui[$n]=$window.FindName($n)
+    if(-not $ui[$n]){throw "Fehlendes Element: $n"}
+}
+$script:frame=$null
+$script:lastFrame=[datetime]::MinValue
+$script:current=$null
+$script:message=''
+$script:cachedA=@()
+$script:cachedB=@()
+$script:curvesFresh=$false
+$script:syncSelectors=$true
+$script:worker=$null
+$script:job=$null
+$script:pending=$null
+$script:commandRejected=$false
+$script:simTick=0
+$script:simRun=$true
+$script:simTime=15
+$script:simInput=@(@{RangeIndex=7;CouplingCode=1},@{RangeIndex=6;CouplingCode=2})
+$script:simPos=@(111,67)
+$timeNames=@('1 s','500 ms','200 ms','100 ms','50 ms','20 ms','10 ms','5 ms','2 ms','1 ms','500 µs','200 µs','100 µs','50 µs','20 µs','10 µs','5 µs','2 µs','1 µs','500 ns','200 ns','100 ns')
+$range1=@('10 mV','20 mV','50 mV','100 mV','200 mV','500 mV','1 V','2 V','5 V','10 V')
+$range10=@('100 mV','200 mV','500 mV','1 V','2 V','5 V','10 V','20 V','50 V','100 V')
+$ui.TimeBox.ItemsSource=$timeNames
+$ui.ChannelBox.ItemsSource=@('Kanal A','Kanal B')
+$ui.CouplingBox.ItemsSource=@('DC','AC')
+$ui.ProbeBox.ItemsSource=@('×1','×10')
+$ui.RangeBox.ItemsSource=$range1
+$ui.ChannelBox.SelectedIndex=0
+$ui.ProbeBox.SelectedIndex=0
+$ui.CouplingBox.SelectedIndex=0
+$ui.RangeBox.SelectedIndex=7
+$ui.TimeBox.SelectedIndex=15
+function New-Brush([string]$color){ [Windows.Media.BrushConverter]::new().ConvertFromString($color) }
+$brushGrid=New-Brush '#233551'
+$brushA=New-Brush '#5DE0FB'
+$brushB=New-Brush '#FFD16D'
+$brushDim=New-Brush '#849AB5'
+$brushGreen=New-Brush '#86E6B1'
+$brushOrange=New-Brush '#FFC780'
+function Draw-Plot {
+    $canvas=$ui.Plot
+    $w=$canvas.ActualWidth; $h=$canvas.ActualHeight
+    if($w -le 3 -or $h -le 3){return}
+    $canvas.Children.Clear()
+    # Reserve one device-independent pixel at the edges to keep lines visible.
+    for($i=0;$i -le 10;$i++){
+        $l=[Windows.Shapes.Line]::new(); $l.X1=1+($w-2)*$i/10; $l.X2=$l.X1; $l.Y1=1; $l.Y2=$h-1; $l.Stroke=$brushGrid
+        $null=$canvas.Children.Add($l)
+    }
+    for($i=0;$i -le 8;$i++){
+        $l=[Windows.Shapes.Line]::new(); $l.Y1=1+($h-2)*$i/8; $l.Y2=$l.Y1; $l.X1=1; $l.X2=$w-1; $l.Stroke=$brushGrid
+        $null=$canvas.Children.Add($l)
+    }
+    foreach($series in @(@{Data=$script:cachedA;Color=$brushA},@{Data=$script:cachedB;Color=$brushB})){
+        $a=$series.Data
+        if($a.Count -lt 2){continue}
+        $line=[Windows.Shapes.Polyline]::new()
+        $line.Stroke=$series.Color; $line.StrokeThickness=2
+        if(-not $script:curvesFresh){ $line.Opacity=0.38 }
+        $points=[Windows.Media.PointCollection]::new()
+        for($i=0;$i -lt $a.Count;$i++){
+            $null=$points.Add([Windows.Point]::new(1+($w-2)*$i/($a.Count-1),1+($h-2)*(255-[int]$a[$i])/255))
+        }
+        $line.Points=$points
+        $null=$canvas.Children.Add($line)
+    }
+}
+function Sync-Input {
+    if($null -eq $script:frame){return}
+    $ch=$ui.ChannelBox.SelectedIndex
+    $x=if($ch -eq 1){$script:frame.InputB}else{$script:frame.InputA}
+    $pos=if($ch -eq 1){$script:frame.PositionB}else{$script:frame.PositionA}
+    if($x -and [int]$x.RangeIndex -in 0..9){
+        $script:syncSelectors=$true
+        $p=if([int]$x.CouplingCode -gt 2){1}else{0}
+        $ui.ProbeBox.SelectedIndex=$p
+        $ui.RangeBox.ItemsSource=$(if($p){,$range10}else{,$range1})
+        $ui.RangeBox.SelectedIndex=[int]$x.RangeIndex
+        $ui.CouplingBox.SelectedIndex=if([int]$x.CouplingCode -in 2,4){1}else{0}
+        $script:syncSelectors=$false
+    }
+    if($null -ne $pos){$ui.PositionBox.Text=[string]$pos}
+}
+function Request-Control([string]$kind,[hashtable]$argsMap){
+    if($script:current -notin 'Live','Ready' -or $script:pending){return}
+    $script:pending=@{Kind=$kind;Arguments=$argsMap}
+    $script:message='Einstellung wird übertragen …'
+}
+function Get-SimulationFrame {
+    $script:simTick++
+    $simA=[byte[]](0..352 | ForEach-Object {[Math]::Round(132+47*[Math]::Sin($_/19+$script:simTick/4))})
+    $simB=[byte[]](0..352 | ForEach-Object {[Math]::Round(84+29*[Math]::Cos($_/15-$script:simTick/6))})
+    [pscustomobject]@{
+        State=$(if($script:simRun){'Live'}else{'Ready'}); A=$(if($script:simRun){,$simA}else{,[byte[]]@()}); B=$(if($script:simRun){,$simB}else{,[byte[]]@()}); TimebaseIndex=$script:simTime; Running=$script:simRun
+        InputA=$script:simInput[0]; InputB=$script:simInput[1]; SupportsTelemetry=$true
+        VavgA=1.75; VavgB=0.02; PositionA=$script:simPos[0]; PositionB=$script:simPos[1]
+    }
+}
+function Apply-SimulationControl($cmd){
+    $p=$cmd.Arguments
+    switch($cmd.Kind){
+        Run {$script:simRun=$true}
+        Hold {$script:simRun=$false}
+        Timebase {$script:simTime=[int]$p.Index}
+        Input {$script:simInput[[int]$p.Channel]=@{RangeIndex=[int]$p.RangeIndex;CouplingCode=[int]$p.CouplingCode}}
+        Position {$script:simPos[[int]$p.Channel]=[int]$p.Position}
+        default {throw 'Unbekannter Befehl'}
+    }
+}
+function Format-Channel($samples,$v){
+    $raw=if($samples.Count -gt 0){'{0} Punkte' -f $samples.Count}else{'Keine neuen Punkte'}
+    if($null -ne $v){
+        $number=0.0
+        if([double]::TryParse([Convert]::ToString($v,[cultureinfo]::InvariantCulture),[System.Globalization.NumberStyles]::Float,[cultureinfo]::InvariantCulture,[ref]$number) -and [double]::IsFinite($number)){
+            return "$raw   ·   "+$number.ToString('0.000',[cultureinfo]::GetCultureInfo('de-DE'))+' V (Vavg*)'
+        }
+    }
+    $raw
+}
+function Present-Frame($f){
+    $first=$script:current -notin 'Live','Ready'
+    $script:frame=$f
+    $state=[string]$f.State
+    if($state -notin 'Locked','Live','Ready','NoDevice','Error'){ $state='Error' }
+    $hasA=$f.A.Count -in 16..512
+    $hasB=$f.B.Count -in 16..512
+    if($state -eq 'Live' -and ($hasA -or $hasB)){
+        if($hasA){$script:cachedA=@($f.A)}
+        if($hasB){$script:cachedB=@($f.B)}
+        $script:lastFrame=[datetime]::Now
+    }
+    $script:current=$state
+    $script:curvesFresh=$state -eq 'Live' -and $hasA -and $hasB -and !!$f.Running
+    $isDemo=$Demo -or $SelfTest
+    $suffix=if($isDemo){'  /  DEMO'}else{''}
+    $armed=$state -in 'Live','Ready'
+    $inputAvailable=$armed -and $f.InputA -and $f.InputB
+    $posAvailable=$armed -and $null -ne $f.PositionA -and $null -ne $f.PositionB
+    $scopeVs=$armed -and ($null -ne $f.VavgA -or $null -ne $f.VavgB)
+    $ui.ValueA.Text=if($state -eq 'Live'){Format-Channel $f.A $f.VavgA}else{'–'}
+    $ui.ValueB.Text=if($state -eq 'Live'){Format-Channel $f.B $f.VavgB}else{'–'}
+    if(($first -or ($null -eq $script:priorInput -and $f.InputA)) -and $armed){
+        if($null -ne $f.TimebaseIndex -and $f.TimebaseIndex -in 0..21){$ui.TimeBox.SelectedIndex=[int]$f.TimebaseIndex}
+        Sync-Input
+    }
+    $script:priorInput=$f.InputA
+    $ui.RunBtn.IsEnabled=$armed -and -not $f.Running
+    $ui.HoldBtn.IsEnabled=$armed -and !!$f.Running
+    $ui.TimeBtn.IsEnabled=$armed -and !!$f.Running
+    $ui.TimeBox.IsEnabled=$armed -and !!$f.Running
+    foreach($name in 'ChannelBox','RangeBox','CouplingBox','ProbeBox'){$ui[$name].IsEnabled=!!$inputAvailable}
+    $ui.InputBtn.IsEnabled=!!$inputAvailable -and !!$f.Running
+    $ui.PositionBox.IsEnabled=!!$posAvailable; $ui.PositionBtn.IsEnabled=!!$posAvailable -and !!$f.Running
+    switch($state){
+        Live {
+            $taking=$hasA -or $hasB
+            $ui.Badge.Text=$(if(!$f.Running){'ANGEHALTEN'}elseif($taking){'LIVE'}else{'WARTE AUF MESSBLOCK'})+$suffix
+            $ui.Badge.Foreground=$brushGreen
+            $ui.FrameStamp.Text=$(if($taking){$script:lastFrame.ToString('HH:mm:ss.fff')}else{'Keine neuen Kurvendaten'})
+            $ui.Footer.Text=if($isDemo){'Simulation · keine USB-Verbindung und keine Messung.'}else{'Freigegeben am Gerät. Zugriff endet automatisch; Eingaben werden nie nach Ablauf erneut gesendet.'}
+            if($null -ne $f.TimebaseIndex -and $f.TimebaseIndex -in 0..21){
+                $ui.Footer.Text += '  ·  Gerät: '+$timeNames[[int]$f.TimebaseIndex]+'/div  ·  '+$(if($f.Running){'RUN'}else{'HOLD'})
+            }
+        }
+        Locked {
+            $ui.Badge.Text='USB GESPERRT'+$suffix; $ui.Badge.Foreground=$brushOrange
+            $ui.FrameStamp.Text='Nicht live'
+            $ui.Footer.Text='Am DS213 ■ und ● bis zum Piepton halten. Die lokale Freigabe läuft nach 60 Sekunden ab.'
+        }
+        Ready {
+            $ui.Badge.Text=$(if($f.Running){'WARTE AUF MESSBLOCK'}else{'ANGEHALTEN'})+$suffix
+            $ui.Badge.Foreground=$brushDim
+            $ui.FrameStamp.Text='Keine neuen Kurvendaten'
+            $ui.Footer.Text=if($isDemo){'Simulation · keine USB-Verbindung und keine Messung.'}else{'Freigegeben am Gerät. Warte auf einen neuen Messblock.'}
+        }
+        default {
+            $ui.Badge.Text=$(if($state -eq 'NoDevice'){'KEIN GERÄT'}else{'USB UNTERBROCHEN'})+$suffix
+            $ui.Badge.Foreground=$brushOrange; $ui.FrameStamp.Text='Nicht live'
+            $ui.Footer.Text='Ein unterstütztes DS213 per USB anschließen und im normalen Messmodus starten.'
+        }
+    }
+    if($state -ne 'Live' -and $script:lastFrame -ne [datetime]::MinValue){
+        $ui.FrameStamp.Text='Letzte Kurve '+$script:lastFrame.ToString('HH:mm:ss')+' · nicht live'
+    }
+    $ui.PlotFoot.Text='ADC 0–255 · x-Achse: Abtastpunkte · keine kalibrierte Spannungsanzeige'
+    if($scopeVs){$ui.PlotFoot.Text += $(if($isDemo){'  ·  *Demowert'}else{'  ·  *Vavg: Geräteanzeige, Genauigkeit nicht bestätigt'})}
+    if($script:message){$ui.Footer.Text += '  ·  '+$script:message}
+    if($inputAvailable){
+        $ai=[int]$f.InputA.RangeIndex; $bi=[int]$f.InputB.RangeIndex
+        $ac=[int]$f.InputA.CouplingCode; $bc=[int]$f.InputB.CouplingCode
+        if($ai -in 0..9 -and $bi -in 0..9 -and $ac -in 0..4 -and $bc -in 0..4){
+            $ui.InputInfo.Text='A '+@('aus','DC','AC','DC ×10','AC ×10')[$ac]+' '+$(if($ac -gt 2){$range10[$ai]}else{$range1[$ai]})+'  /  B '+@('aus','DC','AC','DC ×10','AC ×10')[$bc]+' '+$(if($bc -gt 2){$range10[$bi]}else{$range1[$bi]})
+        }
+    }else{$ui.InputInfo.Text=''}
+    Draw-Plot
+}
+$ui.Plot.Add_SizeChanged({ Draw-Plot })
+$ui.ChannelBox.Add_SelectionChanged({ Sync-Input })
+$ui.ProbeBox.Add_SelectionChanged({
+    if($script:syncSelectors){return}
+    $i=$ui.RangeBox.SelectedIndex
+    $ui.RangeBox.ItemsSource=$(if($ui.ProbeBox.SelectedIndex -eq 1){,$range10}else{,$range1})
+    $ui.RangeBox.SelectedIndex=[Math]::Max(0,$i)
+})
+$ui.RunBtn.Add_Click({ Request-Control Run @{} })
+$ui.HoldBtn.Add_Click({ Request-Control Hold @{} })
+$ui.TimeBtn.Add_Click({
+    if($ui.TimeBox.SelectedIndex -in 0..21){ Request-Control Timebase @{Index=$ui.TimeBox.SelectedIndex} }
+})
+$ui.InputBtn.Add_Click({
+    $ch=$ui.ChannelBox.SelectedIndex; $r=$ui.RangeBox.SelectedIndex
+    $c=$ui.CouplingBox.SelectedIndex; $p=$ui.ProbeBox.SelectedIndex
+    if($ch -notin 0,1 -or $r -notin 0..9 -or $c -notin 0,1 -or $p -notin 0,1){return}
+    if(-not ($Demo -or $SelfTest)){
+        $factor=if($p){'×10'}else{'×1'}
+        $answer=[Windows.MessageBox]::Show($window,"Steht der mechanische Schalter am Tastkopf wirklich auf $factor?",'Tastkopffaktor bestätigen','YesNo','Question')
+        if($answer -ne 'Yes'){return}
+    }
+    Request-Control Input @{Channel=$ch;RangeIndex=$r;CouplingCode=1+$c+2*$p;ProbeSwitchMatches=$true}
+})
+$ui.PositionBtn.Add_Click({
+    $num=0
+    if([int]::TryParse($ui.PositionBox.Text,[ref]$num) -and $num -in 5..195){
+        Request-Control Position @{Channel=$ui.ChannelBox.SelectedIndex;Position=$num}
+    }else{$script:message='Position muss eine ganze Zahl von 5 bis 195 sein.'}
+})
+
+# USB calls can block on driver timeouts: use a single persistent background runspace.
+# No networking, no background USB commands queued across disconnects or unlocks.
+function Start-Worker([string]$path=(Join-Path $PSScriptRoot 'DS213-Transport.ps1')) {
+    if(-not (Test-Path -LiteralPath $path -PathType Leaf)){throw 'DS213-Transport.ps1 fehlt. Für eine Vorschau -Demo verwenden.'}
+    $script:workerRunspace=[runspacefactory]::CreateRunspace()
+    $script:workerRunspace.Open()
+    $script:worker=[PowerShell]::Create()
+    $script:worker.Runspace=$script:workerRunspace
+    $null=$script:worker.AddScript({
+        param($Transport)
+        . $Transport
+        $script:device=$null
+    }).AddArgument($path).Invoke()
+    if($script:worker.HadErrors){throw 'USB-Transport konnte nicht geladen werden.'}
+    $script:worker.Commands.Clear()
+}
+function Storage-Tick {
+    if($Demo -or $SelfTest){
+        if($script:pending){ Apply-SimulationControl $script:pending; $script:pending=$null; $script:message='Demo-Einstellung übernommen.' }
+        Present-Frame (Get-SimulationFrame)
+        return
+    }
+    if($script:job -and -not $script:job.IsCompleted){return}
+    if($script:job){
+        try {
+            $items=@($script:worker.EndInvoke($script:job))
+            if($items.Count -ne 1){throw 'Unerwartete Transportantwort'}
+            $o=$items[0]
+            if($o.CommandMessage){$script:message=$o.CommandMessage}
+            Present-Frame $o.Frame
+        } catch { $script:message='USB antwortet nicht.'; Present-Frame ([pscustomobject]@{State='Error'}) }
+        $script:job=$null
+        $script:worker.Commands.Clear()
+        $script:worker.Streams.Error.Clear()
+    }
+    $c=$script:pending
+    $script:pending=$null
+    # A user action is sent at most once; never replayed on reconnection.
+    $null=$script:worker.AddScript({
+        param($Requested)
+        $ErrorActionPreference='Stop'
+        $msg=''
+        if($null -eq $script:device){
+            try {$script:device=Open-Ds213}
+            catch {return [pscustomobject]@{Frame=[pscustomobject]@{State='NoDevice'};CommandMessage=''}}
+            if($null -eq $script:device){return [pscustomobject]@{Frame=[pscustomobject]@{State='NoDevice'};CommandMessage=''}}
+        }
+        try {
+            if($Requested){
+                try { $null=Set-Ds213Control -Device $script:device -Kind $Requested.Kind -Arguments $Requested.Arguments; $msg='Einstellung bestätigt.' }
+                catch { $msg='Einstellung nicht bestätigt. Bitte Gerätestatus prüfen.' }
+            }
+            $f=Read-Ds213Frame -Device $script:device
+            [pscustomobject]@{Frame=$f;CommandMessage=$msg}
+        } catch {
+            try {$null=Close-Ds213 -Device $script:device} catch {}
+            $script:device=$null
+            [pscustomobject]@{Frame=[pscustomobject]@{State='Error'};CommandMessage='USB-Verbindung wird neu geprüft.'}
+        }
+    }).AddArgument($c)
+    $script:job=$script:worker.BeginInvoke()
+}
+if($SelfTest){
+    $window.Content.Measure([Windows.Size]::new(1080,710));$window.Content.Arrange([Windows.Rect]::new(0,0,1080,710));$window.Content.UpdateLayout()
+    Storage-Tick
+    if($ui.Badge.Text -notmatch 'LIVE.*DEMO' -or $ui.ValueA.Text -notmatch '353' -or $ui.Plot.Children.Count -ne 22){throw "Erster Frame nicht vollständig: $($ui.Badge.Text), $($ui.ValueA.Text), $($ui.Plot.Children.Count)"}
+    if($DemoScreenshot){
+        $rt=[Windows.Media.Imaging.RenderTargetBitmap]::new(1080,710,96,96,[Windows.Media.PixelFormats]::Pbgra32)
+        $rt.Render($window.Content)
+        $encoder=[Windows.Media.Imaging.PngBitmapEncoder]::new()
+        $encoder.Frames.Add([Windows.Media.Imaging.BitmapFrame]::Create($rt))
+        $stream=[IO.File]::Open($DemoScreenshot,[IO.FileMode]::CreateNew)
+        try {$encoder.Save($stream)}finally{$stream.Dispose()}
+    }
+    Request-Control Input @{Channel=0;RangeIndex=8;CouplingCode=1}
+    Storage-Tick
+    if($script:frame.InputA.RangeIndex -ne 8 -or $script:frame.InputB.RangeIndex -ne 6){throw 'Eingangssteuerung falsch'}
+    Request-Control Position @{Channel=0;Position=124};Storage-Tick
+    if($script:frame.PositionA -ne 124){throw 'Position falsch'}
+    Request-Control Timebase @{Index=14};Storage-Tick
+    if($script:frame.TimebaseIndex -ne 14){throw 'Zeitbasis falsch'}
+    Request-Control Hold @{}; Storage-Tick
+    if($script:frame.Running -or $ui.Badge.Text -notmatch 'ANGEHALTEN'){throw 'HOLD falsch'}
+    Present-Frame ([pscustomobject]@{State='Locked'})
+    if($ui.InputBtn.IsEnabled -or $ui.PositionBtn.IsEnabled -or $ui.FrameStamp.Text -notmatch 'nicht live'){throw 'Sperre/alte Kurve nicht korrekt'}
+    $tmp=Join-Path ([IO.Path]::GetTempPath()) ('DS213-mock-'+[guid]::NewGuid().ToString('N')+'.ps1')
+    try {
+        $fake='function Open-Ds213 {[pscustomobject]@{Open=$true}}; function Read-Ds213Frame($Device){[pscustomobject]@{State="Ready";Open=$Device.Open}}; function Close-Ds213($Device){}'
+        [IO.File]::WriteAllText($tmp,$fake)
+        Start-Worker $tmp
+        $result=$script:worker.AddScript({
+            $d=Open-Ds213
+            try {Read-Ds213Frame -Device $d} finally {Close-Ds213 -Device $d}
+        }).Invoke()
+        if($script:worker.HadErrors -or $result.Count -ne 1 -or $result[0].State -ne 'Ready' -or -not $result[0].Open){throw ('Runspace/Transportschnittstelle fehlerhaft: ' + ($result | ConvertTo-Json -Compress) + ($script:worker.Streams.Error | Out-String))}
+    } finally {
+        if($script:worker){$script:worker.Dispose()}; if($script:workerRunspace){$script:workerRunspace.Dispose()}
+        if(Test-Path -LiteralPath $tmp){Remove-Item -LiteralPath $tmp}
+    }
+    'DS213_DASHBOARD_SELFTEST_OK'
+    return
+}
+if(!$Demo){Start-Worker}
+$timer=[Windows.Threading.DispatcherTimer]::new()
+$timer.Interval=[TimeSpan]::FromMilliseconds(400)
+$timer.Add_Tick({try {Storage-Tick} catch {$script:message='Darstellungs- oder Verbindungsfehler.'}})
+$window.Add_Closed({
+    $timer.Stop()
+    if($script:worker){
+        if($script:job){
+            try{$script:worker.Stop()}catch{}
+            try{$null=$script:worker.EndInvoke($script:job)}catch{}
+            $script:worker.Commands.Clear()
+        }
+        try{$null=$script:worker.AddScript({if($script:device){Close-Ds213 -Device $script:device}}).Invoke()}catch{}
+        $script:worker.Dispose()
+        $script:workerRunspace.Dispose()
+    }
+})
+$timer.Start()
+$null=$window.ShowDialog()
