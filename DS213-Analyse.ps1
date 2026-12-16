@@ -1,4 +1,4 @@
-﻿[CmdletBinding()]
+[CmdletBinding()]
 param([string]$Path,[string]$ReferencePath,[string]$SeriesPath,[switch]$Demo,[switch]$SelfTest)
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName PresentationFramework,PresentationCore,WindowsBase
@@ -148,6 +148,16 @@ function Set-Reference($Candidate) {
     }
     Update-Reading
 }
+function Format-PeriodHint($hint){
+    switch($hint.Status){
+        Candidate { 'ca. {0:0.#} Samples/Periode ({1} Zyklen); Hz nicht geprüft' -f $hint.Samples,$hint.Cycles }
+        LowContrast { 'nicht bestimmbar: zu wenig Signalhub' }
+        AtLimit { 'nicht bestimmbar: ADC am Anschlag' }
+        Coarse { 'nicht bestimmbar: zu wenige Samples pro Zyklus' }
+        Irregular { 'nicht bestimmbar: Zyklen ungleichmäßig' }
+        default { 'nicht bestimmbar: zu wenige vollständige Zyklen' }
+    }
+}
 function Update-Reading {
     if($script:loading -or !$script:rec){return}
     $a=[int]$ui.CursorA.Value; $b=[int]$ui.CursorB.Value
@@ -159,6 +169,9 @@ function Update-Reading {
        ('A  Δ {0:+0;-0;0}   Min–Max {1}–{2}   Spitze–Spitze {3}   Ø {4:N1}   RMS {5:N1}' -f ([int]$script:rec.A[$b]-[int]$script:rec.A[$a]),$sa.Minimum,$sa.Maximum,$sa.PeakToPeak,$sa.Mean,$sa.RawRms)
        ('B  Δ {0:+0;-0;0}   Min–Max {1}–{2}   Spitze–Spitze {3}   Ø {4:N1}   RMS {5:N1}' -f ([int]$script:rec.B[$b]-[int]$script:rec.B[$a]),$sb.Minimum,$sb.Maximum,$sb.PeakToPeak,$sb.Mean,$sb.RawRms)
     ) -join [Environment]::NewLine)
+    $pa=Format-PeriodHint (Get-Ds213PeriodHint $script:rec.A $lo $hi)
+    $pb=Format-PeriodHint (Get-Ds213PeriodHint $script:rec.B $lo $hi)
+    $ui.Reading.Text+=[Environment]::NewLine+('Periodenhinweis A: {0}' -f $pa)+[Environment]::NewLine+('Periodenhinweis B: {0}' -f $pb)
     if($script:comparison.CanOverlay){
         $shift=[int]$ui.ShiftBox.Value
         $ui.ShiftLabel.Text=('Referenz: {0:+0;-0;0} Samples' -f $shift)
@@ -372,6 +385,8 @@ if($SelfTest){
         }
         Set-Reference $null
     }
+    if(!$ui.Reading.Text.Contains('Periodenhinweis A:') -or !$ui.Reading.Text.Contains('Periodenhinweis B:')){throw 'Periodenhinweise fehlen.'}
+    if(!$Path -and !$ui.Reading.Text.Contains('52 Samples/Periode')){throw 'Erwarteter Demo-Periodenhinweis fehlt.'}
     $i1=if($Path){1}else{125};$i2=if($Path){[Math]::Min(150,$rec.Count-1)}else{150}
     $ui.CursorA.Value=$i1;$ui.CursorB.Value=$i2
     $ui.ZoomIn.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))

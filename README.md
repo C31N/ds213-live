@@ -1,4 +1,4 @@
-﻿# DS213 Live
+# DS213 Live
 
 Lokale Windows-Oberfläche und PowerShell-Schnittstelle für das Miniware DS213. Unabhängiges Projekt, nicht vom Hersteller freigegeben.
 
@@ -22,6 +22,8 @@ Das Dashboard zeigt A/B-Kurven, Start/Stopp, Zeitbasis sowie Kanalbereich und AC
 Mit privatem USB-Laborprofil **0225** im laufenden Messbetrieb **Messblock sichern…** wählen, einen Dateinamen vergeben und die Aufnahme in der geöffneten Analyse prüfen. Das Gerät friert ein A/B-Fenster für die Übertragung ein. Die App akzeptiert nur vollständige, zusammengehörige Seiten. Speichern sichert alle vom Firmware-Erfassungspfad veröffentlichten Samplepaare, nicht nur die Vorschau. Die Begrenzung auf höchstens 512 Paare ist keine Zusicherung über den gesamten FPGA-Speicher. Bei Überlauf wird kein vollständiger Block vorgetäuscht.
 
 In **Offline-Analyse…** lässt sich eine `.ds213rec`-Datei auch ohne Gerät öffnen. Die zwei Cursor grenzen die Auswahl ein; die Statistik gilt nur für die Stelle zwischen ihnen. CSV enthält je Zeile den Sampleindex und beide unkalibrierten ADC-Codes. Die native Aufnahme enthält zusätzlich den Software-Publikationszähler, den Empfangszeitpunkt am PC und Geräteeinstellungen. Publikationszähler und Empfangszeitpunkt sind keine Hardware-Trigger-ID und keine Abtastzeit. Das Format speichert einzelne Messfenster, keinen lückenlosen Strom. Deshalb gibt es keine angezeigte Volt-, Zeit- oder Frequenzmessung auf Basis dieser Rohdaten. Der Geräte-Mittelwert in Live bleibt separat gekennzeichnet.
+
+Der **Periodenhinweis** prüft jeden Kanal nur zwischen den Cursorn des aktuellen Messfensters. Er nennt entweder eine mögliche Wiederholung in Samples oder den Grund, warum keine Schätzung möglich ist. Mindestens drei regelmäßige Intervalle auf steigenden und fallenden Flanken sind nötig. Ein plausibler Kandidat ist kein Nachweis der Grundfrequenz: Aliasing, regelmäßige Störungen und Oberschwingungen können täuschen. Ohne extern verifizierte Abtastzeit gibt es keine Anzeige in Hertz.
 
 Mit **Vergleich laden…** in der Offline-Analyse lassen sich zwei Dateien öffnen. Bei gleicher Punktzahl, Quelle (Gerät oder Demo) und gleichen gespeicherten Geräteeinstellungen erscheint die zweite Kurve gestrichelt über der ersten. Die Referenz lässt sich mit dem Regler oder den Schritten −1/+1 um ganze Sampleindizes verschieben. Plus bedeutet rechts, beide Referenzkanäle verschieben sich gemeinsam. **Auf 0** setzt die Anzeige zurück; beim Wechsel einer Datei oder eines Messfensters wird ebenfalls auf 0 zurückgesetzt. Die Cursor nennen Hauptindex und ursprünglichen Referenzindex; ohne Überlappung bleibt die Differenz leer. Es wird nichts interpoliert oder an den anderen Rand übernommen. Aufnahme und CSV behalten ihre Originalindizes und Originaldaten. Das ist ein visueller Vergleich, keine Trigger- oder Phasenausrichtung und keine Kalibrierung. Weichen Einstellungen oder Punktzahl ab, zeigt das Programm zwei getrennte Fenster mit eigenen Indizes und nennt die Unterschiede. Weder werden Punkte ergänzt noch wird zwischen Messfenstern eine Zeitachse konstruiert. CSV exportiert weiterhin nur die geöffnete Hauptaufnahme.
 
@@ -89,6 +91,7 @@ pwsh -NoProfile -File .\tests\Worker.Tests.ps1
 pwsh -NoProfile -File .\tests\Paired.Tests.ps1
 pwsh -NoProfile -File .\tests\Capture.Tests.ps1
 pwsh -NoProfile -File .\tests\Series.Tests.ps1
+pwsh -NoProfile -File .\tests\Period.Tests.ps1
 pwsh -STA -NoProfile -File .\DS213-Analyse.ps1 -SelfTest
 pwsh -STA -NoProfile -File .\DS213-Dashboard.ps1 -SelfTest
 ```

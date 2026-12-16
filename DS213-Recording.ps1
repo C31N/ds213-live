@@ -1,4 +1,4 @@
-﻿# Single-window recordings. The raw counts and host receipt time are not calibration.
+# Single-window recordings. The raw counts and host receipt time are not calibration.
 function ConvertTo-Ds213Recording {
     param([Parameter(Mandatory)]$Data)
     $d=if($Data -is [Collections.IDictionary]){$Data}else{
@@ -126,4 +126,42 @@ function Get-Ds213ComparisonCursor {
         A=([int]$Primary.A[$Index]-[int]$Reference.A[$j])
         B=([int]$Primary.B[$Index]-[int]$Reference.B[$j])
     }
+}
+
+function Get-Ds213PeriodHint([byte[]]$Values,[int]$Start,[int]$End){
+    if($Start -lt 0 -or $End -lt $Start -or $End -ge $Values.Count){throw 'Ungültiger Analysebereich.'}
+    $hint=[pscustomobject]@{Status='FewCycles';Samples=$null;Cycles=0}
+    $n=$End-$Start+1
+    # Three complete intervals with at least eight samples each need 25 points.
+    if($n -lt 25){return $hint}
+    $sorted=@($Values[$Start..$End] | Sort-Object)
+    $edge=[int][Math]::Floor(0.05*($n-1))
+    $min=[int]$sorted[$edge];$max=[int]$sorted[$n-1-$edge]
+    if($max-$min -lt 12){$hint.Status='LowContrast';return $hint}
+    if($min -eq 0 -or $max -eq 255){$hint.Status='AtLimit';return $hint}
+    $low=$min+0.35*($max-$min);$high=$min+0.65*($max-$min)
+    $state=0;$up=-1;$down=-1
+    $u=[Collections.Generic.List[int]]::new();$d=[Collections.Generic.List[int]]::new()
+    # Three-point median prevents one isolated ADC spike from adding a crossing.
+    for($i=$Start+1;$i -lt $End;$i++){
+        $x=[int]$Values[$i-1];$y=[int]$Values[$i];$z=[int]$Values[$i+1]
+        $v=$x+$y+$z-[Math]::Min([Math]::Min($x,$y),$z)-[Math]::Max([Math]::Max($x,$y),$z)
+        if($v -le $low){
+            if($state -eq 1){if($down -ge 0){$d.Add($i-$down)};$down=$i}
+            $state=-1
+        }elseif($v -ge $high){
+            if($state -eq -1){if($up -ge 0){$u.Add($i-$up)};$up=$i}
+            $state=1
+        }
+    }
+    $hint.Cycles=[Math]::Min($u.Count,$d.Count)
+    if($hint.Cycles -lt 3){return $hint}
+    $all=@(@($u.ToArray())+@($d.ToArray()) | Sort-Object)
+    if($all[0] -lt 8){$hint.Status='Coarse';return $hint}
+    $a=[int][Math]::Floor(($all.Count-1)/2);$b=[int][Math]::Floor($all.Count/2)
+    $med=($all[$a]+$all[$b])/2.0
+    $tol=[Math]::Max(1,0.05*$med)
+    if($med-$all[0] -gt $tol -or $all[-1]-$med -gt $tol){$hint.Status='Irregular';return $hint}
+    $hint.Status='Candidate';$hint.Samples=$med
+    $hint
 }
