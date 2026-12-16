@@ -81,3 +81,30 @@ foreach($change in @(@('TimebaseIndex',14),@('RangeA',6),@('CouplingA',2),@('Pos
     try{$null=Get-Ds213ComparisonCursor $m $alt 1;throw 'OVERLAY_MISMATCH'}catch{if($_.Exception.Message -eq 'OVERLAY_MISMATCH'){throw}}
 }
 'COMPARISON_COMPATIBILITY_OK'
+$m=New-Ds213DemoRecording
+$r=ConvertTo-Ds213Recording $m
+$r.A[13]=215;$r.B[13]=18
+$r.A[17]=19;$r.B[17]=214
+$n=[int]$m.Count
+$d=Get-Ds213ComparisonCursor $m $r 15 -Shift 2
+if($d.ReferenceIndex -ne 13 -or $d.A -ne ([int]$m.A[15]-215) -or $d.B -ne ([int]$m.B[15]-18)){throw 'Positive shift'}
+$d=Get-Ds213ComparisonCursor $m $r 15 -Shift -2
+if($d.ReferenceIndex -ne 17 -or $d.A -ne ([int]$m.A[15]-19) -or $d.B -ne ([int]$m.B[15]-214)){throw 'Negative shift'}
+$left=Get-Ds213ComparisonCursor $m $r 0 -Shift ($n-1)
+$right=Get-Ds213ComparisonCursor $m $r ($n-1) -Shift (-($n-1))
+if($left.HasReference -or $right.HasReference -or $null -ne $left.A -or $null -ne $right.ReferenceIndex){throw 'No data must not report zero or wrap'}
+$one=Get-Ds213ComparisonCursor $m $r ($n-1) -Shift ($n-1)
+$two=Get-Ds213ComparisonCursor $m $r 0 -Shift (-($n-1))
+if(!$one.HasReference -or !$two.HasReference -or $one.ReferenceIndex -ne 0 -or $two.ReferenceIndex -ne ($n-1)){throw 'Single-point overlap'}
+foreach($wrong in $n,(-$n),[int]::MinValue,[int]::MaxValue){
+    try{$null=Get-Ds213ComparisonCursor $m $r 0 -Shift $wrong;throw 'ACCEPTED_INVALID_SHIFT'}catch{if($_.Exception.Message -eq 'ACCEPTED_INVALID_SHIFT'){throw}}
+}
+$base=Join-Path $env:TEMP ('DS213-shift-'+[guid]::NewGuid().ToString('N'))
+$csv1=$base+'-1.csv';$csv2=$base+'-2.csv';$file1=$base+'-1.ds213rec';$file2=$base+'-2.ds213rec'
+try {
+    Export-Ds213RecordingCsv $m $csv1; Export-Ds213Recording $r $file1
+    foreach($shift in -18,18){for($i=0;$i -lt $n;$i++){$null=Get-Ds213ComparisonCursor $m $r $i -Shift $shift}}
+    Export-Ds213RecordingCsv $m $csv2; Export-Ds213Recording $r $file2
+    if((Get-FileHash $csv1).Hash -ne (Get-FileHash $csv2).Hash -or (Get-FileHash $file1).Hash -ne (Get-FileHash $file2).Hash){throw 'Comparison mutated data or CSV'}
+}finally{foreach($fp in $csv1,$csv2,$file1,$file2){[IO.File]::Delete($fp)}}
+'REFERENCE_SHIFT_AND_EXPORT_OK'

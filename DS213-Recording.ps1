@@ -102,13 +102,28 @@ function Get-Ds213Comparison {
     $different=@(foreach($k in $keys.Keys){if($Primary.$k -cne $Reference.$k){$keys[$k]}})
     [pscustomobject]@{CanOverlay=$different.Count -eq 0; Differences=[string[]]$different}
 }
+function Get-Ds213Overlap {
+    param([int]$Count,[int]$Shift)
+    if($Count -notin 16..512 -or $Shift -le -$Count -or $Shift -ge $Count){
+        throw 'Verschiebung hätte keine gemeinsamen Sampleindizes.'
+    }
+    [pscustomobject]@{
+        First=[Math]::Max(0,$Shift)
+        Last=[Math]::Min($Count-1,$Count-1+$Shift)
+    }
+}
 function Get-Ds213ComparisonCursor {
-    param($Primary,$Reference,[int]$Index)
+    param($Primary,$Reference,[int]$Index,[int]$Shift=0)
     if(!(Get-Ds213Comparison $Primary $Reference).CanOverlay){throw 'Kein gemeinsamer Rohwertvergleich bei abweichenden Metadaten.'}
     if($Index -lt 0 -or $Index -ge $Primary.Count){throw 'Vergleichsindex außerhalb der Aufnahme.'}
+    $overlap=Get-Ds213Overlap -Count $Primary.Count -Shift $Shift
+    if($Index -lt $overlap.First -or $Index -gt $overlap.Last){
+        return [pscustomobject]@{Index=$Index;ReferenceIndex=$null;HasReference=$false;A=$null;B=$null}
+    }
+    $j=$Index-$Shift
     [pscustomobject]@{
-        Index=$Index
-        A=([int]$Primary.A[$Index]-[int]$Reference.A[$Index])
-        B=([int]$Primary.B[$Index]-[int]$Reference.B[$Index])
+        Index=$Index;ReferenceIndex=$j;HasReference=$true
+        A=([int]$Primary.A[$Index]-[int]$Reference.A[$j])
+        B=([int]$Primary.B[$Index]-[int]$Reference.B[$j])
     }
 }

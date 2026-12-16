@@ -47,6 +47,15 @@ Add-Type -AssemblyName PresentationFramework,PresentationCore,WindowsBase
    </StackPanel>
   </Border>
   <TextBlock Name="Reading" FontFamily="Consolas" TextWrapping="Wrap" Foreground="#D8E6FC" MinHeight="57"/>
+  <Grid Name="ShiftPanel" Visibility="Collapsed" Margin="0,6,0,6">
+   <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+   <TextBlock Name="ShiftLabel" Width="140" Text="Referenz: 0" VerticalAlignment="Center" Foreground="#A8B9D2"/>
+   <Button Grid.Column="1" Name="ShiftLeft" Content="−1" ToolTip="Referenz einen Sampleindex nach links"/>
+   <Slider Grid.Column="2" Name="ShiftBox" Minimum="0" Maximum="1" TickFrequency="1" SmallChange="1" LargeChange="10"
+           IsSnapToTickEnabled="True" Margin="0,0,8,7" ToolTip="Nur Anzeige · Plus verschiebt die Referenz nach rechts" VerticalAlignment="Center"/>
+   <Button Grid.Column="3" Name="ShiftRight" Content="+1" ToolTip="Referenz einen Sampleindex nach rechts"/>
+   <Button Grid.Column="4" Name="ShiftReset" Content="Auf 0" ToolTip="Nur den manuellen Anzeigeversatz zurücksetzen"/>
+  </Grid>
   <TextBlock Name="CompareReading" FontFamily="Consolas" TextWrapping="Wrap" Foreground="#A8B9D2" Visibility="Collapsed"/><TextBlock Name="Status" TextWrapping="Wrap" Foreground="#A8B9D2" Margin="0,7,0,0"/>
  </StackPanel>
 </Grid>
@@ -54,22 +63,34 @@ Add-Type -AssemblyName PresentationFramework,PresentationCore,WindowsBase
 '@
 $window=[Windows.Markup.XamlReader]::Load([Xml.XmlNodeReader]::new($x))
 $ui=@{}
-foreach($n in 'Metadata','OpenFile','SaveCsv','OpenRef','ClearRef','ZoomIn','ZoomOut','Plot','RefPlot','RefRow','RefLabel','PrimaryLabel','CompareStatus','CompareReading','OpenSeries','CollectSeries','SeriesPanel','SeriesInfo','SeriesList','CursorA','CursorB','Reading','Status'){$ui[$n]=$window.FindName($n)}
-$rec=$null;$first=0;$last=0;$loading=$false;$ref=$null;$comparison=$null;$series=$null
+foreach($n in 'Metadata','OpenFile','SaveCsv','OpenRef','ClearRef','ZoomIn','ZoomOut','Plot','RefPlot','RefRow','RefLabel','PrimaryLabel','CompareStatus','CompareReading','ShiftPanel','ShiftLabel','ShiftBox','ShiftLeft','ShiftRight','ShiftReset','OpenSeries','CollectSeries','SeriesPanel','SeriesInfo','SeriesList','CursorA','CursorB','Reading','Status'){$ui[$n]=$window.FindName($n)}
+$rec=$null;$first=0;$last=0;$loading=$false;$ref=$null;$comparison=$null;$series=$null;$shifting=$false
 $grid=[Windows.Media.BrushConverter]::new().ConvertFromString('#243651')
 $cyan=[Windows.Media.BrushConverter]::new().ConvertFromString('#64DEF7')
 $gold=[Windows.Media.BrushConverter]::new().ConvertFromString('#FFD16D')
 $marker=[Windows.Media.BrushConverter]::new().ConvertFromString('#CCDBF0')
-function Add-Traces($Canvas,$Data,[int]$From,[int]$To,[switch]$Dashed){
+function Add-Traces($Canvas,$Data,[int]$From,[int]$To,[switch]$Dashed,[int]$Shift=0){
     $w=$Canvas.ActualWidth;$h=$Canvas.ActualHeight
     $dx=($w-2)/[Math]::Max(1,$To-$From);$dy=($h-2)/255.0
+    $span=Get-Ds213Overlap -Count $Data.Count -Shift $Shift
+    $f=[Math]::Max($From,$span.First);$t=[Math]::Min($To,$span.Last)
+    if($f -gt $t){return}
     foreach($k in 'A','B'){
+        if($f -eq $t){
+            $dot=[Windows.Shapes.Ellipse]::new()
+            $dot.Fill=if($k -eq 'A'){$cyan}else{$gold}
+            $dot.Width=5;$dot.Height=5;$dot.Opacity=0.65
+            [Windows.Controls.Canvas]::SetLeft($dot,1+$dx*($f-$From)-2.5)
+            [Windows.Controls.Canvas]::SetTop($dot,1+$dy*(255-[int]$Data.$k[$f-$Shift])-2.5)
+            $null=$Canvas.Children.Add($dot)
+            continue
+        }
         $line=[Windows.Shapes.Polyline]::new()
         $line.Stroke=if($k -eq 'A'){$cyan}else{$gold}
         $line.StrokeThickness=if($Dashed){1.5}else{2}
         if($Dashed){$line.Opacity=0.61;$line.StrokeDashArray=[Windows.Media.DoubleCollection]::Parse('4,3')}
-        for($i=$From;$i -le $To;$i++){
-            $line.Points.Add([Windows.Point]::new(1+$dx*($i-$From),1+$dy*(255-[int]$Data.$k[$i])))
+        for($i=$f;$i -le $t;$i++){
+            $line.Points.Add([Windows.Point]::new(1+$dx*($i-$From),1+$dy*(255-[int]$Data.$k[$i-$Shift])))
         }
         $null=$Canvas.Children.Add($line)
     }
@@ -87,7 +108,7 @@ function Draw-Panel($Canvas,$Data,[int]$From,[int]$To,[switch]$Main){
     if(!$Data){return}
     Add-Traces $Canvas $Data $From $To
     if(!$Main){return}
-    if($script:comparison.CanOverlay){Add-Traces $Canvas $script:ref $From $To -Dashed}
+    if($script:comparison.CanOverlay){Add-Traces $Canvas $script:ref $From $To -Dashed -Shift ([int]$ui.ShiftBox.Value)}
     $dx=($w-2)/[Math]::Max(1,$To-$From)
     foreach($v in [int]$ui.CursorA.Value,[int]$ui.CursorB.Value){
         if($v -ge $From -and $v -le $To){
@@ -108,6 +129,11 @@ function Set-Reference($Candidate) {
     $ui.ClearRef.IsEnabled=!!$script:ref
     $ui.CompareStatus.Visibility=if($script:ref){'Visible'}else{'Collapsed'}
     $ui.CompareReading.Visibility=if($script:comparison.CanOverlay){'Visible'}else{'Collapsed'}
+    $script:shifting=$true
+    $edge=if($script:comparison.CanOverlay){[int]$script:rec.Count-1}else{0}
+    $ui.ShiftBox.Minimum=-$edge;$ui.ShiftBox.Maximum=$edge;$ui.ShiftBox.Value=0
+    $ui.ShiftPanel.Visibility=$ui.CompareReading.Visibility
+    $script:shifting=$false
     $ui.RefPlot.Visibility=if($separate){'Visible'}else{'Collapsed'}
     $ui.RefLabel.Visibility=$ui.RefPlot.Visibility
     $ui.RefRow.Height=if($separate){[Windows.GridLength]::new(1,'Star')}else{[Windows.GridLength]::new(0)}
@@ -134,9 +160,18 @@ function Update-Reading {
        ('B  Δ {0:+0;-0;0}   Min–Max {1}–{2}   Spitze–Spitze {3}   Ø {4:N1}   RMS {5:N1}' -f ([int]$script:rec.B[$b]-[int]$script:rec.B[$a]),$sb.Minimum,$sb.Maximum,$sb.PeakToPeak,$sb.Mean,$sb.RawRms)
     ) -join [Environment]::NewLine)
     if($script:comparison.CanOverlay){
-        $d1=Get-Ds213ComparisonCursor $script:rec $script:ref $a
-        $d2=Get-Ds213ComparisonCursor $script:rec $script:ref $b
-        $ui.CompareReading.Text=('Rohdifferenz gegen Referenz · C1: A {0:+0;-0;0} / B {1:+0;-0;0} · C2: A {2:+0;-0;0} / B {3:+0;-0;0}' -f $d1.A,$d1.B,$d2.A,$d2.B)
+        $shift=[int]$ui.ShiftBox.Value
+        $ui.ShiftLabel.Text=('Referenz: {0:+0;-0;0} Samples' -f $shift)
+        $ui.ShiftLeft.IsEnabled=$shift -gt $ui.ShiftBox.Minimum
+        $ui.ShiftRight.IsEnabled=$shift -lt $ui.ShiftBox.Maximum
+        $ui.ShiftReset.IsEnabled=$shift -ne 0
+        $d1=Get-Ds213ComparisonCursor $script:rec $script:ref $a -Shift $shift
+        $d2=Get-Ds213ComparisonCursor $script:rec $script:ref $b -Shift $shift
+        function Cursor-Text($d) {
+            if(!$d.HasReference){return ('#{0} / Ref — · keine Differenz' -f $d.Index)}
+            '#{0} / Ref #{1} · A {2:+0;-0;0} / B {3:+0;-0;0}' -f $d.Index,$d.ReferenceIndex,$d.A,$d.B
+        }
+        $ui.CompareReading.Text=('ADC-Differenz · C1 {0}  |  C2 {1}' -f (Cursor-Text $d1),(Cursor-Text $d2))
     }
     Draw
 }
@@ -276,6 +311,10 @@ $ui.CollectSeries.Add_Click({
     }catch{$ui.Status.Text='Serienaufnahme ließ sich nicht starten: '+$_.Exception.Message}
 })
 $window.Add_Closed({$seriesTimer.Stop();if($script:seriesProcess){$script:seriesProcess.Dispose()}})
+$ui.ShiftBox.Add_ValueChanged({if(!$script:shifting){Update-Reading}})
+$ui.ShiftLeft.Add_Click({if($script:comparison.CanOverlay){$ui.ShiftBox.Value=[Math]::Max($ui.ShiftBox.Minimum,$ui.ShiftBox.Value-1)}})
+$ui.ShiftRight.Add_Click({if($script:comparison.CanOverlay){$ui.ShiftBox.Value=[Math]::Min($ui.ShiftBox.Maximum,$ui.ShiftBox.Value+1)}})
+$ui.ShiftReset.Add_Click({$ui.ShiftBox.Value=0})
 $ui.Plot.Add_SizeChanged({Draw})
 $ui.RefPlot.Add_SizeChanged({Draw})
 $ui.CursorA.Add_ValueChanged({Update-Reading})
@@ -345,6 +384,17 @@ if($SelfTest){
     $window.UpdateLayout()
     $delta=[int]$script:rec.A[$i1]-[int]$same.A[$i1]
     if(!$script:comparison.CanOverlay -or $ui.Plot.Children.Count -ne 26 -or $ui.RefPlot.Visibility -ne 'Collapsed' -or !$ui.CompareReading.Text.Contains(('A {0:+0;-0;0}' -f $delta))){throw 'Overlay/Rohdifferenz fehlt'}
+    $ui.ShiftRight.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+    if($ui.ShiftBox.Value -ne 1 -or !$ui.CompareReading.Text.Contains(('Ref #{0}' -f ($i1-1)))){throw 'Positiver Shift oder Referenzindex falsch'}
+    $ui.ShiftBox.Value=$ui.ShiftBox.Maximum
+    if($ui.CompareReading.Text -notmatch 'keine Differenz' -or $ui.Plot.Children.Count -ne 24){throw 'Kein Überhang oder Referenz fälschlich im Zoom sichtbar'}
+    $ui.ZoomOut.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+    if(@($ui.Plot.Children | Where-Object {$_ -is [Windows.Shapes.Ellipse]}).Count -ne 2){throw 'Einzelner Überlappungspunkt fehlt'}
+    $ui.ShiftReset.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+    if($ui.ShiftBox.Value -ne 0 -or !$ui.CompareReading.Text.Contains(('Ref #{0}' -f $i1))){throw 'Shift-Reset falsch'}
+    $ui.ShiftBox.Value=-1
+    Set-Reference $same
+    if($ui.ShiftBox.Value -ne 0){throw 'Neue Referenz darf alten Shift nicht übernehmen'}
     $same.RangeA=([int]$same.RangeA+1)%10
     Set-Reference $same
     $window.UpdateLayout()
