@@ -3,28 +3,93 @@ function Read-Ds213Uart8N1 {
     param([byte[]]$Bits,[double]$SamplesPerBit)
     if(![double]::IsFinite($SamplesPerBit) -or $SamplesPerBit -lt 8 -or $SamplesPerBit -gt 512){throw 'UART benötigt 8 bis 512 Samples pro Bit.'}
     if($Bits.Count -gt 512 -or @($Bits.Where({$_ -gt 1})).Count){throw 'Ungültige Logikspur.'}
-    for($i=1;$i -lt $Bits.Count;$i++){
-        if(!$Bits[$i-1] -or $Bits[$i]){continue}
+    # Eight high data bits plus the stop bit can give nine high bit times.
+    # Require additional margin before claiming synchronization in this window.
+    $idleSamples=[int][Math]::Ceiling(9.5*$SamplesPerBit)
+    $startMid=[int][Math]::Floor(0.5*$SamplesPerBit)
+    $stopMid=[int][Math]::Floor(9.5*$SamplesPerBit)
+    $minSpacing=[int][Math]::Floor(9.7*$SamplesPerBit)
+    $high=0;$locked=$false;$previousStart=-1;$skipThrough=-1;$unsynced=-1
+    for($i=0;$i -lt $Bits.Count;$i++){
+        if($Bits[$i]){$high++;continue}
+        $before=$high;$high=0
+        if($before -eq 0 -or $i -le $skipThrough){continue}
+        if($locked -and $i-$previousStart -lt $minSpacing){
+            [pscustomobject]@{Start=$i;Status='FramingError';Byte=$null}
+            $locked=$false
+            continue
+        }
+        if(!$locked -and $before -lt $idleSamples){
+            if($unsynced -lt 0){$unsynced=$i}
+            continue
+        }
+        if($i+$startMid -lt $Bits.Count -and $Bits[$i+$startMid]){
+            if($locked){[pscustomobject]@{Start=$i;Status='FramingError';Byte=$null}}
+            $locked=$false
+            continue
+        }
+        if($unsynced -ge 0){
+            [pscustomobject]@{Start=$unsynced;Status='Unsynced';Byte=$null}
+            $unsynced=-1
+        }
         if($i+[Math]::Ceiling(10*$SamplesPerBit) -gt $Bits.Count){
             [pscustomobject]@{Start=$i;Status='Partial';Byte=$null}
             break
         }
-        if($Bits[$i+[int][Math]::Floor(0.5*$SamplesPerBit)]){continue}
+        $stop=$i+$stopMid
+        if(!$Bits[$stop]){
+            [pscustomobject]@{Start=$i;Status='FramingError';Byte=$null}
+            $locked=$false;$skipThrough=$stop
+            continue
+        }
         $value=0
         for($b=0;$b -lt 8;$b++){
             $at=$i+[int][Math]::Floor(($b+1.5)*$SamplesPerBit)
             $value=$value -bor ([int]$Bits[$at] -shl $b)
         }
-        $stop=$i+[int][Math]::Floor(9.5*$SamplesPerBit)
-        if(!$Bits[$stop]){
-            [pscustomobject]@{Start=$i;Status='FramingError';Byte=$null}
-            break # No re-sync after an ambiguous malformed frame inside the same window.
-        }
         [pscustomobject]@{Start=$i;Status='Byte';Byte=$value}
-        # Never skip a falling start edge at an immediately adjacent byte.
-        $i=$i+[int][Math]::Floor(9.5*$SamplesPerBit)
+        $locked=$true;$previousStart=$i;$skipThrough=$stop
+    }
+    if($unsynced -ge 0){[pscustomobject]@{Start=$unsynced;Status='Unsynced';Byte=$null}}
+}
+
+function Convert-Ds213UartAnalogBits {
+    param([byte[]]$Samples,[ValidateRange(0,255)][int]$Low,[ValidateRange(0,255)][int]$High)
+    if($High-$Low -lt 4){throw 'UART braucht zwei Schwellen mit mindestens vier ADC-Counts Abstand.'}
+    # An unknown starting level must not manufacture a leading idle period.
+    $level=[byte]0
+    foreach($sample in $Samples){
+        if($sample -ge $High){$level=1}elseif($sample -le $Low){$level=0}
+        $level
     }
 }
+
+function Get-Ds213UartWindowBudget {
+    param([ValidateRange(0,512)][int]$Count,[double]$SamplesPerBit)
+    if(![double]::IsFinite($SamplesPerBit) -or $SamplesPerBit -lt 8 -or $SamplesPerBit -gt 512){throw 'UART benötigt mindestens 8 Samples pro Bit.'}
+    $pre=[int][Math]::Ceiling(9.5*$SamplesPerBit)
+    $post=[int][Math]::Ceiling(10*$SamplesPerBit)
+    $limit=[Math]::Floor(100*$Count/19.5)/100
+    while([Math]::Ceiling(9.5*$limit)+[Math]::Ceiling(10*$limit) -gt $Count){$limit=[Math]::Round($limit-0.01,2)}
+    [pscustomobject]@{Available=$Count;Required=($pre+$post);Pre=$pre;Post=$post;Fits=($pre+$post -le $Count);MaxRate=$limit}
+}
+
+function Find-Ds213UartStartWindow {
+    param([byte[]]$Bits,[double]$SamplesPerBit)
+    $events=@(Read-Ds213Uart8N1 -Bits $Bits -SamplesPerBit $SamplesPerBit)
+    $need=[int][Math]::Ceiling(9.5*$SamplesPerBit)
+    foreach($event in $events){
+        if($event.Status -cne 'Byte'){continue}
+        $idle=0
+        for($i=$event.Start-1;$i -ge 0 -and $Bits[$i];$i--){$idle++}
+        if($idle -lt $need){continue}
+        return [pscustomobject]@{
+            Start=$event.Start;IdleBefore=$idle
+            SamplesAfter=($Bits.Count-$event.Start);Byte=$event.Byte
+        }
+    }
+}
+
 function Read-Ds213I2c7 {
     param([byte[]]$Clock,[byte[]]$Data)
     if($Clock.Count -ne $Data.Count -or $Clock.Count -gt 512 -or @($Clock.Where({$_ -gt 1})).Count -or @($Data.Where({$_ -gt 1})).Count){throw 'Ungültige I²C-Spuren.'}

@@ -11,7 +11,7 @@ $doc=[xml][IO.File]::ReadAllText((Join-Path $PSScriptRoot 'DS213-Dashboard.xaml'
 $reader=[System.Xml.XmlNodeReader]::new($doc)
 try { $window=[Windows.Markup.XamlReader]::Load($reader) } finally { $reader.Dispose() }
 $ui=@{}
-foreach($n in 'Badge','ValueA','ValueB','FrameStamp','Plot','PlotFoot','Footer','RunBtn','HoldBtn','TimeBox','TimeBtn','ChannelBox','RangeBox','CouplingBox','ProbeBox','InputBtn','InputInfo','PositionBox','PositionBtn','CaptureBtn','AnalyseBtn','ReferenceBtn','TriggerPanel','TriggerSource','TriggerEdge','TriggerApply','TriggerInfo'){
+foreach($n in 'Badge','ValueA','ValueB','FrameStamp','Plot','PlotFoot','Footer','RunBtn','HoldBtn','TimeBox','TimeBtn','ChannelBox','RangeBox','CouplingBox','ProbeBox','InputBtn','InputInfo','PositionBox','PositionBtn','CaptureBtn','UartCaptureBtn','AnalyseBtn','ReferenceBtn','TriggerPanel','TriggerSource','TriggerEdge','TriggerApply','TriggerInfo'){
     $ui[$n]=$window.FindName($n)
     if(-not $ui[$n]){throw "Fehlendes Element: $n"}
 }
@@ -204,6 +204,8 @@ function Present-Frame($f){
     $ui.RunBtn.IsEnabled=$armed -and -not $f.Running
     $ui.HoldBtn.IsEnabled=$armed -and !!$f.Running
     $ui.ReferenceBtn.IsEnabled=$script:curvesFresh -or !!$script:reference
+    $ui.UartCaptureBtn.IsEnabled=$LocalInterface -and !$isDemo -and $state -eq 'Live' -and $f.Running -and $f.SupportsLogicCapture
+    $ui.UartCaptureBtn.ToolTip=if(!$LocalInterface){'Für UART-Aufnahmen die Liveansicht mit --local starten.'}elseif(!$ui.UartCaptureBtn.IsEnabled){'UART-Suche benötigt einen laufenden A/B/C/D-Messblock.'}else{'Sucht einen vollständigen UART-Start mit geprüftem Vorlauf; keine Änderung am Gerät.'}
     $ui.CaptureBtn.IsEnabled=$armed -and !!$f.Running -and ($isDemo -or $f.SupportsCapture) -and !$script:captureBusy
     $ui.TimeBtn.IsEnabled=$armed -and !!$f.Running
     $ui.TimeBox.IsEnabled=$armed -and !!$f.Running
@@ -348,6 +350,16 @@ function Save-Capture($Data){
 }
 $script:captureBusy=$false
 $script:activeCapture=$false
+$ui.UartCaptureBtn.Add_Click({
+    try{
+        $spec=[Diagnostics.ProcessStartInfo]::new()
+        $spec.FileName=(Get-Command pwsh).Source
+        $spec.CreateNoWindow=$true
+        foreach($a in '-NoProfile','-STA','-File',(Join-Path $PSScriptRoot 'DS213-UartDialog.ps1')){$spec.ArgumentList.Add($a)}
+        $proc=[Diagnostics.Process]::Start($spec)
+        if($proc){$proc.Dispose()}
+    }catch{$script:message='UART-Dialog ließ sich nicht öffnen.'}
+})
 $ui.AnalyseBtn.Add_Click({try{Start-Analysis}catch{$script:message='Offline-Analyse ließ sich nicht öffnen.'}})
 $ui.CaptureBtn.Add_Click({
     if($script:captureBusy -or $script:pending){return}

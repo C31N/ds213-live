@@ -3,6 +3,12 @@
 Lokale Windows-Oberfläche und PowerShell-Schnittstelle für das Miniware DS213. Unabhängiges Projekt, nicht vom Hersteller freigegeben.
 
 
+## Windows-Beta 0.1.0-beta.1
+
+Im ZIP zuerst **START-HIER.html** öffnen. **DS213-Demo.cmd** startet ohne Gerät; **DS213-USB-UART.cmd** startet die Liveansicht mit UART-Dialog und lokaler Schnittstelle. Für Live-USB braucht das Gerät bereits ein kompatibles USB-Laborprofil. Ohne dieses Profil ist die Windows-Beta als Demo und Offline-Analyse nutzbar. Es werden weder Firmware noch Treiber mitgeliefert.
+
+Die Windows-Erstabnahme und der Hardwaretest für I²C/SPI stehen aus. Android folgt als eigene Projektphase, siehe [Android-Ausblick](docs/android-ausblick.md).
+
 ## Oberfläche starten
 
 Voraussetzung ist Windows mit PowerShell 7 (64 Bit) und WPF. Doppelklick auf `DS213-Live.cmd` startet die lokale Hardwareansicht. Die Schalter `--demo` und `--local` starten die Simulation bzw. die Hardwareansicht mit lokaler Schnittstelle. Ohne Gerät im Projektordner:
@@ -87,7 +93,29 @@ Das erste Beispiel liest Status und verfügbare Daten als JSON. Das zweite stell
 
 Aufnahmen aus Laborprofil **0226** enthalten A/B (ADC) und C/D (0/1) in einem Fenster mit denselben Sampleindizes. Die Offline-Analyse zeigt C/D als Treppenlinien; CSV enthält zusätzlich `c_logic` und `d_logic`. Aufnahmen aus 0225 bleiben lesbar und erhalten keine erfundenen C/D-Spuren. Das ist blockweise Erfassung, kein kontinuierlicher Logik-Mitschnitt.
 
-Unter **C/D-Protokolldecoder** kannst du je Aufnahme I²C (7-Bit-Adresse, ACK/NACK, C/D-Rollen umkehrbar) oder UART 8N1 (C oder D) lesen. Für UART gib **Samples/Bit** ein, keine Baudrate. Der Decoder setzt sich an USB-Grenzen nicht zurück, weil er erst nach vollständiger Prüfung des Blocks startet. Zwischen Messfenstern werden weder Daten noch Protokollzustände verbunden. Die absolute Abtastzeit und elektrische Schwellwerte sind nicht kalibriert.
+I²C und SPI sind **experimentelle Offline-Dekoder**; der Test an einem echten Bus steht aus. Unter **Protokolldecoder** kannst du je Aufnahme I²C (7-Bit-Adresse, ACK/NACK, C/D-Rollen umkehrbar) oder UART 8N1 lesen. UART nutzt C/D direkt oder eine DC-Aufnahme auf A/B mit zwei ADC-Schwellen, die den unteren und oberen Pegel trennen. Im Zwischenbereich bleibt der letzte Zustand erhalten. Die Zahlen sind ADC-Counts, keine Volt.
+
+Gib **Samples/Bit** ein, keine Baudrate. Der Decoder beginnt erst nach mindestens 9,5 Bitzeiten beobachtetem High-Pegel; ohne diese Reserve meldet er „UART: kein sicherer Start“. Ein am Rand abgeschnittenes Byte oder ein fehlerhaftes Stoppbit wird nicht als Datenbyte ausgegeben. Ein lückenloser Datenstrom ohne beobachteten Leerlauf kann deshalb unentschlüsselt bleiben. USB-Teilpakete eines Messblocks werden vollständig zusammengesetzt; zwischen getrennten Messfenstern werden weder Daten noch Protokollzustände verbunden. Absolute Abtastzeit und elektrische Schwellwerte sind nicht kalibriert.
+
+```powershell
+pwsh -NoProfile -File .\DS213-Decode.ps1 -Path <aufnahme.ds213rec> -Protocol Uart8N1 -Channel A -SamplesPerBit 15.625 -UartLow 170 -UartHigh 210
+```
+
+Die Beispielschwellen müssen zu deiner eigenen Aufnahme passen.
+
+Beim erneuten Öffnen der exklusiven Live-USB-Verbindung verwirft die App eine etwaige Restantwort der früheren Sitzung. Sie wiederholt keine Befehle und verwendet die Restantwort nicht als Messdaten.
+
+### Gezielte UART-Aufnahme mit Vorlauf
+
+In der Windows-Liveansicht mit lokaler Schnittstelle (`DS213-Live.cmd --local`) **UART-Start erfassen** anklicken. Kanal und Samples pro Bit wählen, bei A/B beide ADC-Schwellen eintragen, dann **Speicherort wählen und starten**. Die App wartet höchstens etwa 20 Sekunden; bei **Abbrechen** wird kein Ergebnis gespeichert. Nach einem Treffer öffnet **In Analyse öffnen** den gespeicherten Block. Vorhandene Dateien werden nicht überschrieben.
+
+Bei laufender Windows-Liveansicht sucht `DS213-UartCapture.ps1` nach einem **neuen Messblock**, der vor der fallenden Startflanke mindestens 9,5 Bitzeiten High und danach ein vollständiges 8N1-Byte enthält. Es speichert den unveränderten Messblock und gibt den Sampleindex der Flanke, Vorlauf und erkanntes Byte aus. Ohne Treffer innerhalb der Grenze wird keine Datei gespeichert. Die Geräteeinstellungen bleiben unverändert. Die Vorprüfung misst die tatsächliche Blockgröße und weist zu lange Einstellungen ab; während der Suche werden kürzere Blöcke übersprungen.
+
+```powershell
+pwsh -NoProfile -File .\DS213-UartCapture.ps1 -Path <aufnahme.ds213rec> -Channel A -SamplesPerBit 15.625 -Low 170 -High 210 -TimeoutSeconds 20
+```
+
+Das ist ein softwareseitiger Triggerfilter für vorhandene Gerätefenster, kein durchgehender Mitschnitt und kein garantierter Hardware-Vortrigger. Die Beispieleingaben für A/B setzen DC-Kopplung voraus und müssen zum aufgezeichneten Signal passen. Bei C/D entfallen `-Low` und `-High`.
 
 ### SPI (8 Bit, eine Datenrichtung)
 

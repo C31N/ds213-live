@@ -29,3 +29,8 @@
 
 !/DS213-Logic.ps1
 !/DS213-Decode.ps1
+!/DS213-UartCapture.ps1
+!/DS213-UartDialog.ps1
+!/DS213-Demo.cmd
+!/DS213-USB-UART.cmd
+!/START-HIER.html

@@ -39,7 +39,7 @@
     <WrapPanel>
      <TextBlock Text="Erfassung" Width="95" FontWeight="SemiBold" Margin="0,7,0,0"/>
      <Button Name="RunBtn" Content="▶ Start"/><Button Name="HoldBtn" Content="Ⅱ Stopp"/>
-     <ComboBox Name="TimeBox" ToolTip="Zeitbasis (pro Teilung)"/><Button Name="TimeBtn" Content="Zeitbasis setzen"/><Button Name="CaptureBtn" Content="Messblock sichern…" IsEnabled="False"/><Button Name="AnalyseBtn" Content="Offline-Analyse…"/><Button Name="ReferenceBtn" Content="Referenz merken" IsEnabled="False"/>
+     <ComboBox Name="TimeBox" ToolTip="Zeitbasis (pro Teilung)"/><Button Name="TimeBtn" Content="Zeitbasis setzen"/><Button Name="CaptureBtn" Content="Messblock sichern…" IsEnabled="False"/><Button Name="UartCaptureBtn" IsEnabled="False" ToolTipService.ShowOnDisabled="True" Content="UART-Start erfassen" ToolTip="Sucht einen vollständigen UART-Start mit geprüftem Vorlauf; keine Änderung am Gerät"/><Button Name="AnalyseBtn" Content="Offline-Analyse…"/><Button Name="ReferenceBtn" Content="Referenz merken" IsEnabled="False"/>
     </WrapPanel>
     <WrapPanel>
      <TextBlock Text="Eingänge" Width="95" FontWeight="SemiBold" Margin="0,7,0,0"/>

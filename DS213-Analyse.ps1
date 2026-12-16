@@ -50,9 +50,9 @@ Add-Type -AssemblyName PresentationFramework,PresentationCore,WindowsBase
   <Expander Name="DecodePanel" Header="Protokolldecoder · dieser Block" Foreground="#A8B9D2" Visibility="Collapsed" Margin="0,0,0,7">
    <StackPanel Margin="3,6,0,0">
     <WrapPanel>
-     <ComboBox Name="DecodeKind" SelectedIndex="0" Width="177" Margin="0,1,7,6">
-      <ComboBoxItem Content="I²C · C=SCL, D=SDA"/><ComboBoxItem Content="I²C · D=SCL, C=SDA"/>
-      <ComboBoxItem Content="UART 8N1 · C"/><ComboBoxItem Content="UART 8N1 · D"/><ComboBoxItem Content="SPI · C=SCK, D=Daten"/><ComboBoxItem Content="SPI · D=SCK, C=Daten"/>
+     <ComboBox Name="DecodeKind" SelectedIndex="0" Width="252" Margin="0,1,7,6">
+      <ComboBoxItem Content="I²C · C=SCL (experimentell)" ToolTip="I²C-Offline-Dekoder, bislang nur mit Testdaten geprüft"/><ComboBoxItem Content="I²C · D=SCL (experimentell)" ToolTip="I²C-Offline-Dekoder, bislang nur mit Testdaten geprüft"/>
+      <ComboBoxItem Content="UART 8N1 · C"/><ComboBoxItem Content="UART 8N1 · D"/><ComboBoxItem Content="SPI · C=SCK (experimentell)" ToolTip="SPI-Offline-Dekoder, bislang nur mit Testdaten geprüft"/><ComboBoxItem Content="SPI · D=SCK (experimentell)" ToolTip="SPI-Offline-Dekoder, bislang nur mit Testdaten geprüft"/><ComboBoxItem Content="UART 8N1 · A"/><ComboBoxItem Content="UART 8N1 · B"/>
      </ComboBox>
      <TextBlock Name="BitLabel" Text="Samples/Bit" Margin="0,6,6,0" Visibility="Collapsed"/>
      <TextBox Name="BitStep" Width="72" Margin="0,2,6,6" Visibility="Collapsed"/>
@@ -68,6 +68,11 @@ Add-Type -AssemblyName PresentationFramework,PresentationCore,WindowsBase
      <TextBlock Text="hoch" Margin="0,3,5,0"/><TextBox Name="SpiHigh" Width="42" Margin="0,0,8,0"/>
      <CheckBox Name="SpiActiveHigh" Content="Obere Schwelle aktiv" Foreground="#A8B9D2" Margin="0,3,10,0"/>
      <CheckBox Name="SpiLsb" Content="LSB zuerst" Foreground="#A8B9D2" Margin="0,3,0,0"/>
+    </WrapPanel>
+    <WrapPanel Name="UartAnalogOptions" Visibility="Collapsed" Margin="0,0,0,6">
+     <TextBlock Text="UART in ADC-Counts: tief" Margin="0,3,5,0"/>
+     <TextBox Name="UartLow" Width="42" Margin="0,0,5,0"/>
+     <TextBlock Text="hoch" Margin="0,3,5,0"/><TextBox Name="UartHigh" Width="42" Margin="0,0,8,0"/>
     </WrapPanel>
     <TextBox Name="DecodeResults" FontFamily="Consolas" Foreground="#E8F0FB" Background="#121E31" IsReadOnly="True" Height="73" VerticalScrollBarVisibility="Auto" TextWrapping="NoWrap"/>
    </StackPanel>
@@ -89,7 +94,7 @@ Add-Type -AssemblyName PresentationFramework,PresentationCore,WindowsBase
 '@
 $window=[Windows.Markup.XamlReader]::Load([Xml.XmlNodeReader]::new($x))
 $ui=@{}
-foreach($n in 'Metadata','OpenFile','SaveCsv','OpenRef','ClearRef','ZoomIn','ZoomOut','Plot','RefPlot','RefRow','RefLabel','PrimaryLabel','CompareStatus','CompareReading','ShiftPanel','ShiftLabel','ShiftBox','ShiftLeft','ShiftRight','ShiftReset','OpenSeries','CollectSeries','SeriesPanel','SeriesInfo','SeriesList','CursorA','CursorB','Reading','Status','DecodePanel','DecodeKind','BitLabel','BitStep','DecodeGo','DecodeResults','SpiOptions','SpiMode','SpiSelect','SpiLow','SpiHigh','SpiActiveHigh','SpiLsb'){$ui[$n]=$window.FindName($n)}
+foreach($n in 'Metadata','OpenFile','SaveCsv','OpenRef','ClearRef','ZoomIn','ZoomOut','Plot','RefPlot','RefRow','RefLabel','PrimaryLabel','CompareStatus','CompareReading','ShiftPanel','ShiftLabel','ShiftBox','ShiftLeft','ShiftRight','ShiftReset','OpenSeries','CollectSeries','SeriesPanel','SeriesInfo','SeriesList','CursorA','CursorB','Reading','Status','DecodePanel','DecodeKind','BitLabel','BitStep','DecodeGo','DecodeResults','SpiOptions','SpiMode','SpiSelect','SpiLow','SpiHigh','SpiActiveHigh','SpiLsb','UartAnalogOptions','UartLow','UartHigh'){$ui[$n]=$window.FindName($n)}
 $rec=$null;$first=0;$last=0;$loading=$false;$ref=$null;$comparison=$null;$series=$null;$shifting=$false
 $grid=[Windows.Media.BrushConverter]::new().ConvertFromString('#243651')
 $cyan=[Windows.Media.BrushConverter]::new().ConvertFromString('#64DEF7')
@@ -234,7 +239,15 @@ function Decode-CurrentWindow {
         }else{
             $rate=0.0;$t=$ui.BitStep.Text.Trim().Replace(',','.')
             if(![double]::TryParse($t,[Globalization.NumberStyles]::AllowDecimalPoint,[Globalization.CultureInfo]::InvariantCulture,[ref]$rate)){throw 'Bitte Samples/Bit eingeben, keine Baudrate.'}
-            $bits=if($which -eq 2){$script:rec.C}else{$script:rec.D}
+            if($which -in 6,7){
+                $sel=if($which -eq 6){'A'}else{'B'}
+                if($script:rec.('Coupling'+$sel) -notin 1,3){throw ('UART über CH '+$sel+' braucht eine DC-Aufnahme.')}
+                $low=0;$high=0
+                if(![int]::TryParse($ui.UartLow.Text,[ref]$low) -or ![int]::TryParse($ui.UartHigh.Text,[ref]$high)){throw 'Bitte zwei UART-Schwellen in ADC-Counts eingeben.'}
+                $bits=[byte[]]@(Convert-Ds213UartAnalogBits $script:rec.$sel $low $high)
+            }else{
+                $bits=if($which -eq 2){$script:rec.C}else{$script:rec.D}
+            }
             $events=@(Read-Ds213Uart8N1 $bits $rate)
         }
         if(!$events.Count){$ui.DecodeResults.Text='Keine auswertbaren Ereignisse in diesem Block.';return}
@@ -242,7 +255,7 @@ function Decode-CurrentWindow {
             $value=if($e.Status -eq 'Address'){'7 Bit: 0x{0:X2} {1}' -f ($e.Byte -shr 1),$(if($e.Byte -band 1){'Lesen'}else{'Schreiben'})}
                    elseif($null -ne $e.Byte){'0x{0:X2}' -f $e.Byte}else{''}
             $ack=if($null -ne $e.Ack){if($e.Ack){'ACK'}else{'NACK'}}else{''}
-            $names=@{Start='Start';Stop='Stopp';Restart='Wiederholter Start';Address='Adresse';Byte='Daten';Open='Kein Stopp im Block';Partial='Unvollständig';Ambiguous='Flanken nicht auflösbar';FramingError='Stoppbit fehlerhaft';SpiFrame='SPI-Rahmen';SpiAmbiguous='SPI: Flanken zu dicht oder mehrdeutig';SpiIncomplete='SPI: kein vollständiges Byte';SpiOpen='SPI: CS endet nicht im Block';SpiNoFrame='SPI: kein begrenzter CS-Rahmen'}
+            $names=@{Start='Start';Stop='Stopp';Restart='Wiederholter Start';Address='Adresse';Byte='Daten';Open='Kein Stopp im Block';Partial='Unvollständig';Unsynced='UART: kein sicherer Start';Ambiguous='Flanken nicht auflösbar';FramingError='Stoppbit fehlerhaft';SpiFrame='SPI-Rahmen';SpiAmbiguous='SPI: Flanken zu dicht oder mehrdeutig';SpiIncomplete='SPI: kein vollständiges Byte';SpiOpen='SPI: CS endet nicht im Block';SpiNoFrame='SPI: kein begrenzter CS-Rahmen'}
             $place=if($null -ne $e.End){'{0}–{1}' -f $e.Start,$e.End}else{[string]$e.Start}
             '{0,9}  {1,-25} {2} {3}' -f $place,$names[$e.Status],$value,$ack
         }) -join [Environment]::NewLine)
@@ -435,8 +448,9 @@ $ui.RefPlot.Add_SizeChanged({Draw})
 $ui.DecodeGo.Add_Click({Decode-CurrentWindow})
 $ui.DecodeKind.Add_SelectionChanged({
     $ui.DecodeResults.Text=''
-    $v=if($ui.DecodeKind.SelectedIndex -in 2,3){'Visible'}else{'Collapsed'}
+    $v=if($ui.DecodeKind.SelectedIndex -in 2,3,6,7){'Visible'}else{'Collapsed'}
     $ui.SpiOptions.Visibility=if($ui.DecodeKind.SelectedIndex -in 4,5){'Visible'}else{'Collapsed'}
+    $ui.UartAnalogOptions.Visibility=if($ui.DecodeKind.SelectedIndex -in 6,7){'Visible'}else{'Collapsed'}
     $ui.BitLabel.Visibility=$v;$ui.BitStep.Visibility=$v
 })
 $ui.CursorA.Add_ValueChanged({Update-Reading})
@@ -503,6 +517,12 @@ if($SelfTest){
             if($ui.DecodeResults.Text -notmatch '0x96' -or $ui.DecodeResults.Text -notmatch '0x2D'){throw 'SPI-Ergebnis in GUI fehlt'}
         }
 
+        $ui.DecodeKind.SelectedIndex=6
+        if($ui.UartAnalogOptions.Visibility -ne 'Visible' -or $ui.SpiOptions.Visibility -ne 'Collapsed' -or $ui.BitStep.Visibility -ne 'Visible'){throw 'UART-Analogeingabefelder falsch.'}
+        $ui.BitStep.Text='15,625';$ui.UartLow.Text='170';$ui.UartHigh.Text='210'
+        $ui.DecodeGo.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+        if(!$ui.DecodeResults.Text){throw 'UART über A liefert keinen Status.'}
+        if($env:DS213_TEST_UART_FIXTURE -eq '1' -and ($ui.DecodeResults.Text -notmatch '0x96' -or $ui.DecodeResults.Text -notmatch '0x2D')){throw 'UART-Ergebnis in GUI fehlt'}
         $window.Close()
         'DS213_MIXED_ANALYSE_SELFTEST_OK'
         return

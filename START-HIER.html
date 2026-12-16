@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="de">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DS213 Live Studio | Windows-Beta 0.1</title>
+<style>
+:root{color-scheme:light dark}*{box-sizing:border-box}body{font:17px/1.5 system-ui,sans-serif;max-width:760px;margin:6vh auto;padding:0 20px}h1{line-height:1.1;margin:.3em 0}.eyebrow{font-size:.85em;font-weight:700;letter-spacing:.06em;text-transform:uppercase}section{border:1px solid #6f8599;border-radius:12px;padding:12px 20px;margin:18px 0}h2{font-size:1.16em;margin:.2em 0}li{margin:.5em 0}code{font-weight:600}.note{font-size:.91em}
+</style>
+<main>
+<p class="eyebrow">Portable Windows-Beta · 0.1.0-beta.1</p>
+<h1>DS213 Live Studio</h1>
+<p>Messkurven ansehen, einzelne Blöcke speichern und Aufnahmen vergleichen. Dieses Projekt ist unabhängig von Miniware.</p>
+<section><h2>1. Entpacken und starten</h2>
+<p>Das ZIP vollständig entpacken. Voraussetzung: Windows x64 und <a href="https://learn.microsoft.com/powershell/scripting/install/install-powershell-on-windows">PowerShell 7 x64 von Microsoft</a>. Die App installiert nichts und benötigt keine Änderung an den Windows-Sicherheitseinstellungen.</p>
+<ul>
+<li><code>DS213-Demo.cmd</code> – ausprobieren, auch ohne Oszilloskop.</li>
+<li><code>DS213-Live.cmd</code> – echtes Gerät, ohne lokale Schnittstelle.</li>
+<li><code>DS213-USB-UART.cmd</code> – echtes Gerät mit lokaler Schnittstelle für den UART-Dialog. Für denselben Windows-Benutzer, ohne Netzwerkzugriff.</li>
+</ul>
+</section>
+<section><h2>2. Nur für echte Messungen</h2>
+<p>Am DS213 muss bereits ein kompatibles USB-Laborprofil aktiv sein. Die gewöhnliche Hersteller-Firmware wird für Live-USB nicht unterstützt. Das ZIP enthält keine Firmware, Treiber oder private Messdaten. Ein typischer Messaufbau auf frisch installiertem Windows ist noch nicht abgenommen.</p>
+</section>
+<section><h2>3. Was diese Beta misst</h2>
+<p>Sie speichert einzelne Fenster, keinen lückenlosen Datenstrom. Kurven und Exporte zeigen Abtastpunkte und ADC-Rohwerte, keine kalibrierten Volt- oder Zeitwerte. I²C/SPI ist experimentelle Offline-Analyse.</p>
+<p class="note"><a href="README.md">Technische Anleitung</a> · <a href="docs/windows-abnahme.md">Windows-Abnahme</a> · <a href="docs/android-ausblick.md">Android-Ausblick</a> · <a href="LICENSE">MIT-Lizenz</a></p>
+</section>
+</main>
+</html>

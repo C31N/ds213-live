@@ -93,7 +93,36 @@ public sealed class Ds213WinUsbHost : IDisposable {
                 uint ms=1000;
                 if(!WinUsb_SetPipePolicy(usb,p.Id,3,4,ref ms))throw Error("USB-Zeitlimit");
             }
+            DrainPreviousReply();
         } catch { Dispose();throw; }
+    }
+
+    // The device accepts only one request at a time. If an earlier process died
+    // after OUT, it can leave an IN reply pending and the next OUT permanently NAKed.
+    // Once we own the verified interface exclusively, discard at most one reply
+    // (or a tail) BEFORE sending anything. Never retry a command or expose old data.
+    public uint DiscardedInputBytes { get; private set; }
+
+    private void DrainPreviousReply() {
+        const byte inputPipe = 0x81;
+        const uint pipeTransferTimeout = 3;
+        const int timeout = 121; // ERROR_SEM_TIMEOUT: no packet arrived.
+        uint startupMilliseconds = 160;
+        if(!WinUsb_SetPipePolicy(usb,inputPipe,pipeTransferTimeout,4,ref startupMilliseconds))
+            throw Error("USB-Startzeitlimit");
+        // Maximum protocol response is 519 bytes; allocate a multiple of 64.
+        byte[] oldReply = new byte[576];
+        uint received;
+        if(WinUsb_ReadPipe(usb,inputPipe,oldReply,(uint)oldReply.Length,out received,IntPtr.Zero)) {
+            if(received>519)throw new InvalidOperationException("Unerwartete Daten beim USB-Neustart");
+            DiscardedInputBytes=received;
+        } else {
+            int error=Marshal.GetLastWin32Error();
+            if(error!=timeout || received!=0)throw new Win32Exception(error,"USB-Restantwort");
+        }
+        uint normalMilliseconds = 1000;
+        if(!WinUsb_SetPipePolicy(usb,inputPipe,pipeTransferTimeout,4,ref normalMilliseconds))
+            throw Error("USB-Zeitlimit wiederherstellen");
     }
     private readonly byte revision;
     public byte Revision { get { return revision; } }
