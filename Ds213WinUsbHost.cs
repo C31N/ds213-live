@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Runtime.InteropServices;
@@ -59,7 +59,7 @@ public sealed class Ds213WinUsbHost : IDisposable {
     public static bool IsPrivateReviewIdentity(byte[] d) {
         return d!=null&&d.Length==18&&d[0]==18&&d[1]==1&&d[7]==64&&
             d[8]==0x83&&d[9]==0x04&&d[10]==0x20&&d[11]==0x57&&
-            (((d[12]>=0x13&&d[12]<=0x19)||d[12]==0x20||d[12]==0x21||d[12]==0x22||d[12]==0x23||d[12]==0x24||d[12]==0x25))&&d[13]==0x02&&d[16]==0&&d[17]==1;
+            (((d[12]>=0x13&&d[12]<=0x19)||d[12]==0x20||d[12]==0x21||d[12]==0x22||d[12]==0x23||d[12]==0x24||d[12]==0x25||d[12]==0x26))&&d[13]==0x02&&d[16]==0&&d[17]==1;
     }
     public static void CheckLayout() {
         if(Marshal.SizeOf<InterfaceData>()!=(IntPtr.Size==8?32:28) ||
@@ -98,7 +98,7 @@ public sealed class Ds213WinUsbHost : IDisposable {
     private readonly byte revision;
     public byte Revision { get { return revision; } }
     public byte[] Exchange(byte[] req) {
-        if(broken||usb==IntPtr.Zero || req==null||req.Length!=8||req[0]!=68||req[1]!=83||req[2]!=1||req[3]<1||(req[3]>8 && !(req[3]==9 && (revision==0x18 || revision==0x19 || revision==0x20 || revision==0x21 || revision==0x22 || revision==0x23 || (revision==0x24||revision==0x25)) && req[4]<=21 && req[5]==0 && req[6]==0) && !(req[3]==10 && (revision==0x20 || revision==0x21 || revision==0x22 || revision==0x23 || (revision==0x24||revision==0x25)) && req[4]==0 && req[5]==0 && req[6]==0) && !(req[3]==11 && (revision==0x22 || revision==0x23 || (revision==0x24||revision==0x25)) && req[4]<=1 && req[5]<=9 && req[6]>=1 && req[6]<=4) && !(req[3]==12 && (revision==0x22 || revision==0x23 || (revision==0x24||revision==0x25)) && req[4]<=1 && req[5]==0 && req[6]==0) && !(req[3]==13 && (revision==0x23 || (revision==0x24||revision==0x25)) && req[4]<=1 && req[5]>=5 && req[5]<=195 && req[6]==0) && !(req[3]==14 && (revision==0x23 || (revision==0x24||revision==0x25)) && req[4]<=1 && req[5]==0 && req[6]==0) && !(req[3]==15 && (revision==0x24||revision==0x25) && req[4]>=16 && req[4]<=240 && req[5]==0 && req[6]==0) && !(req[3]==16 && revision==0x25 && req[4]<=2 && ((req[4]==0 && req[5]==0 && req[6]==0)||(req[4]>0 && (req[5]!=0 || req[6]!=0)))))||req[7]!=0)throw new InvalidOperationException("Ungültige oder geschlossene Sitzung");
+        if(broken||usb==IntPtr.Zero || req==null||req.Length!=8||req[0]!=68||req[1]!=83||req[2]!=1||req[3]<1||(req[3]>8 && !(req[3]==9 && (revision==0x18 || revision==0x19 || revision==0x20 || revision==0x21 || revision==0x22 || revision==0x23 || (revision==0x24||revision==0x25||revision==0x26)) && req[4]<=21 && req[5]==0 && req[6]==0) && !(req[3]==10 && (revision==0x20 || revision==0x21 || revision==0x22 || revision==0x23 || (revision==0x24||revision==0x25||revision==0x26)) && req[4]==0 && req[5]==0 && req[6]==0) && !(req[3]==11 && (revision==0x22 || revision==0x23 || (revision==0x24||revision==0x25||revision==0x26)) && req[4]<=1 && req[5]<=9 && req[6]>=1 && req[6]<=4) && !(req[3]==12 && (revision==0x22 || revision==0x23 || (revision==0x24||revision==0x25||revision==0x26)) && req[4]<=1 && req[5]==0 && req[6]==0) && !(req[3]==13 && (revision==0x23 || (revision==0x24||revision==0x25||revision==0x26)) && req[4]<=1 && req[5]>=5 && req[5]<=195 && req[6]==0) && !(req[3]==14 && (revision==0x23 || (revision==0x24||revision==0x25||revision==0x26)) && req[4]<=1 && req[5]==0 && req[6]==0) && !(req[3]==15 && (revision==0x24||revision==0x25||revision==0x26) && req[4]>=16 && req[4]<=240 && req[5]==0 && req[6]==0) && !(((req[3]==16 && (revision==0x25||revision==0x26))||(req[3]==17 && revision==0x26)) && req[4]<=2 && ((req[4]==0 && req[5]==0 && req[6]==0)||(req[4]>0 && (req[5]!=0 || req[6]!=0)))))||req[7]!=0)throw new InvalidOperationException("Ungültige oder geschlossene Sitzung");
         try {
             uint sent,got;
             if(!WinUsb_WritePipe(usb,2,req,8,out sent,IntPtr.Zero))throw Error("USB senden");

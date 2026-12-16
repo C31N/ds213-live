@@ -1,4 +1,4 @@
-﻿# Local-only adapter. Dot-source from the dashboard or a Windows PowerShell console.
+# Local-only adapter. Dot-source from the dashboard or a Windows PowerShell console.
 function Open-Ds213 {
     if (-not ('Ds213WinUsbHost' -as [type])) {
         Add-Type -Path (Join-Path $PSScriptRoot 'Ds213WinUsbHost.cs') -ErrorAction Stop
@@ -70,7 +70,7 @@ function Read-Ds213FastFrame {
     $f=[ordered]@{
         State='Ready'; A=[byte[]]@(); B=[byte[]]@(); OriginalSamples=0; TimebaseIndex=$null; Running=$false
         InputA=$null;InputB=$null;PositionA=$null;PositionB=$null;VavgA=$null;VavgB=$null
-        SupportsTelemetry=$true;SupportsInput=$true;CableMode=$true;SupportsCapture=($Device.Revision -eq 0x25)
+        SupportsTelemetry=$true;SupportsInput=$true;CableMode=$true;SupportsCapture=($Device.Revision -in 0x25,0x26);SupportsLogicCapture=($Device.Revision -eq 0x26)
     }
     $r=Invoke-Ds213Usb $Device 15 240 0 0 (2,4,5)
     if($r[4] -ne 0){
@@ -102,7 +102,7 @@ function Read-Ds213FastFrame {
 }
 function Read-Ds213Frame {
     param([Parameter(Mandatory)]$Device)
-    if($Device.Revision -in 0x24,0x25){return Read-Ds213FastFrame -Device $Device}
+    if($Device.Revision -in 0x24,0x25,0x26){return Read-Ds213FastFrame -Device $Device}
     try { Read-Ds213FrameCore -Device $Device }
     catch {
         if($_.Exception.Data['DS213Status'] -ne 2){throw}
@@ -128,7 +128,7 @@ function Set-Ds213Control {
         if($s.Length -ne 11 -or $s[8] -ne [int]$Arguments.Index){throw 'Zeitbasis nicht bestätigt'}
       }
       Input {
-        if($Device.Revision -notin 0x22,0x23,0x24,0x25 -or !$Arguments.ContainsKey('Channel') -or !$Arguments.ContainsKey('RangeIndex') -or !$Arguments.ContainsKey('CouplingCode') -or [int]$Arguments.Channel -notin 0,1 -or [int]$Arguments.RangeIndex -notin 0..9 -or [int]$Arguments.CouplingCode -notin 1..4){throw 'Ungültiger Eingang oder nicht unterstützte Firmware'}
+        if($Device.Revision -notin 0x22,0x23,0x24,0x25,0x26 -or !$Arguments.ContainsKey('Channel') -or !$Arguments.ContainsKey('RangeIndex') -or !$Arguments.ContainsKey('CouplingCode') -or [int]$Arguments.Channel -notin 0,1 -or [int]$Arguments.RangeIndex -notin 0..9 -or [int]$Arguments.CouplingCode -notin 1..4){throw 'Ungültiger Eingang oder nicht unterstützte Firmware'}
         $c=[byte]$Arguments.Channel;$r=[byte]$Arguments.RangeIndex;$y=[byte]$Arguments.CouplingCode
         $old=Read-Ds213Input $Device $c
         if((($old.CouplingCode -gt 2) -ne ($y -gt 2)) -and !$Arguments.ProbeSwitchMatches){throw 'Tastkopfschalter am Gerät prüfen und bestätigen.'}
@@ -137,7 +137,7 @@ function Set-Ds213Control {
         if($now.RangeIndex -ne $r -or $now.CouplingCode -ne $y){throw 'Eingangseinstellung nicht bestätigt'}
       }
       Position {
-        if($Device.Revision -notin 0x23,0x24,0x25 -or !$Arguments.ContainsKey('Channel') -or !$Arguments.ContainsKey('Position') -or [int]$Arguments.Channel -notin 0,1 -or [int]$Arguments.Position -notin 5..195){throw 'Position ungültig oder nicht unterstützt'}
+        if($Device.Revision -notin 0x23,0x24,0x25,0x26 -or !$Arguments.ContainsKey('Channel') -or !$Arguments.ContainsKey('Position') -or [int]$Arguments.Channel -notin 0,1 -or [int]$Arguments.Position -notin 5..195){throw 'Position ungültig oder nicht unterstützt'}
         $c=[byte]$Arguments.Channel;$p=[byte]$Arguments.Position
         $null=Invoke-Ds213Usb $Device 13 $c $p
         $now=Read-Ds213Telemetry $Device $c
@@ -154,12 +154,14 @@ function Set-Ds213Control {
 # read that exact snapshot, never the latest preview. No replay on USB errors.
 function Read-Ds213Capture {
     param([Parameter(Mandatory)]$Device)
-    if($Device.Revision -ne 0x25){throw 'Vollständige Aufnahme erfordert Laborprofil 0225.'}
+    if($Device.Revision -notin 0x25,0x26){throw 'Vollständige Aufnahme erfordert Laborprofil 0225 oder 0226.'}
     $left=[Collections.Generic.List[byte]]::new(512)
     $right=[Collections.Generic.List[byte]]::new(512)
+    $logic=$Device.Revision -eq 0x26; $stride=if($logic){208}else{240}; $op=if($logic){17}else{16}
+    $c=[Collections.Generic.List[byte]]::new(512); $d=[Collections.Generic.List[byte]]::new(512)
     $token=0; $head=$null; $total=0
     for($page=0;$page -lt 3;$page++){
-        $r=Invoke-Ds213Usb $Device 16 $page ($token -band 255) ($token -shr 8) (2,3,4,5,6)
+        $r=Invoke-Ds213Usb $Device $op $page ($token -band 255) ($token -shr 8) (2,3,4,5,6)
         if($r[4] -ne 0){throw ('Kein vollständiger Messblock verfügbar (Gerätestatus '+$r[4]+').')}
         if($r.Length -lt 27){throw 'Aufnahmekopf unvollständig.'}
         $n=[BitConverter]::ToUInt16($r,7)
@@ -167,24 +169,35 @@ function Read-Ds213Capture {
         $offset=[BitConverter]::ToUInt16($r,11)
         $id=[BitConverter]::ToUInt16($r,13)
         $meta=[byte[]]$r[15..26]
-        if($id -eq 0 -or $n -notin 16..512 -or $offset -ne ($page*240) -or $offset -ge $n -or
-           $len -ne [Math]::Min(240,$n-$offset) -or $r.Length -ne (27+2*$len) -or
+        $extra=if($logic){[int][Math]::Ceiling($len/4.0)}else{0}
+        if($id -eq 0 -or $n -notin 16..512 -or $offset -ne ($page*$stride) -or $offset -ge $n -or
+           $len -ne [Math]::Min($stride,$n-$offset) -or $r.Length -ne (27+2*$len+$extra) -or
            $r[19] -gt 21 -or $r[20] -gt 9 -or $r[21] -gt 4 -or $r[22] -gt 9 -or $r[23] -gt 4 -or
-           $r[24] -notin 5..195 -or $r[25] -notin 5..195 -or $r[26] -ne 0){throw 'Ungültige Aufnahmeseite.'}
+           $r[24] -notin 5..195 -or $r[25] -notin 5..195 -or $r[26] -ne [int]$logic){throw 'Ungültige Aufnahmeseite.'}
         if($page -eq 0){$token=$id;$total=$n;$head=$meta}
         elseif($token -ne $id -or $total -ne $n -or [Convert]::ToBase64String($head) -cne [Convert]::ToBase64String($meta)){
             throw 'Die Aufnahmeseiten gehören nicht zum selben Messblock.'
         }
         $left.AddRange([byte[]]$r[27..(26+$len)])
         $right.AddRange([byte[]]$r[(27+$len)..(26+2*$len)])
+        if($logic){
+            $digitalStart=27+2*$len
+            if(($len%4) -and ($r[-1] -shr (2*($len%4)))){throw 'Ungültige Füllbits auf der Digitalseite.'}
+            for($i=0;$i -lt $len;$i++){
+                $v=$r[$digitalStart+($i -shr 2)] -shr (2*($i -band 3))
+                $c.Add([byte]($v -band 1)); $d.Add([byte](($v -shr 1) -band 1))
+            }
+        }
         if($left.Count -eq $total){
-            return [pscustomobject][ordered]@{
-                Format='ds213.raw-pair.v1'; Origin='device-window'; ReceivedUtc=[datetime]::UtcNow.ToString('O')
+            $capture=[ordered]@{
+                Format=if($logic){'ds213.raw-mixed.v1'}else{'ds213.raw-pair.v1'}; Origin='device-window'; ReceivedUtc=[datetime]::UtcNow.ToString('O')
                 Publication=[long][BitConverter]::ToUInt32($head,0); Count=$total
                 TimebaseIndex=[int]$head[4]; RangeA=[int]$head[5]; CouplingA=[int]$head[6]
                 RangeB=[int]$head[7]; CouplingB=[int]$head[8]; PositionA=[int]$head[9]; PositionB=[int]$head[10]
                 A=$left.ToArray(); B=$right.ToArray()
             }
+            if($logic){$capture.C=$c.ToArray();$capture.D=$d.ToArray()}
+            return [pscustomobject]$capture
         }
     }
     throw 'Messblock nicht vollständig übertragen.'

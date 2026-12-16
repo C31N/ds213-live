@@ -83,6 +83,12 @@ Das erste Beispiel liest Status und verfügbare Daten als JSON. Das zweite stell
 - Kurvenposition: 5–195, nur für unterstützte Firmware und während der Abtastung.
 - JSON mit `State=Locked` enthält keine Messdaten. Nicht unterstützte oder ungültige Vavg-Werte sind `null`. Bei USB-Ausfall oder einer verspäteten Antwort bleibt die letzte Kurve als Verlauf gekennzeichnet. Einstellungen gehen beim Wiederverbinden nicht erneut ans Gerät. Der USB-Treiber quittiert nur unterstützte Befehle; Erfolg ist kein Kalibriernachweis.
 
+### Digitalkanäle und Decoder (Laborprofil 0226)
+
+Aufnahmen aus Laborprofil **0226** enthalten A/B (ADC) und C/D (0/1) in einem Fenster mit denselben Sampleindizes. Die Offline-Analyse zeigt C/D als Treppenlinien; CSV enthält zusätzlich `c_logic` und `d_logic`. Aufnahmen aus 0225 bleiben lesbar und erhalten keine erfundenen C/D-Spuren. Das ist blockweise Erfassung, kein kontinuierlicher Logik-Mitschnitt.
+
+Unter **C/D-Protokolldecoder** kannst du je Aufnahme I²C (7-Bit-Adresse, ACK/NACK, C/D-Rollen umkehrbar) oder UART 8N1 (C oder D) lesen. Für UART gib **Samples/Bit** ein, keine Baudrate. Der Decoder setzt sich an USB-Grenzen nicht zurück, weil er erst nach vollständiger Prüfung des Blocks startet. Zwischen Messfenstern werden weder Daten noch Protokollzustände verbunden. Absolute Abtastzeit, Trigger auf C/D, SPI, elektrische Grenzwerte und analoge Schwellwertkanäle sind damit nicht freigegeben.
+
 ## Tests
 
 ```powershell
@@ -92,6 +98,8 @@ pwsh -NoProfile -File .\tests\Paired.Tests.ps1
 pwsh -NoProfile -File .\tests\Capture.Tests.ps1
 pwsh -NoProfile -File .\tests\Series.Tests.ps1
 pwsh -NoProfile -File .\tests\Period.Tests.ps1
+pwsh -NoProfile -File .\tests\LogicCapture.Tests.ps1
+pwsh -NoProfile -File .\tests\LogicDecode.Tests.ps1
 pwsh -STA -NoProfile -File .\DS213-Analyse.ps1 -SelfTest
 pwsh -STA -NoProfile -File .\DS213-Dashboard.ps1 -SelfTest
 ```

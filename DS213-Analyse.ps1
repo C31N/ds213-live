@@ -4,6 +4,7 @@ $ErrorActionPreference='Stop'
 Add-Type -AssemblyName PresentationFramework,PresentationCore,WindowsBase
 . (Join-Path $PSScriptRoot 'DS213-Recording.ps1')
 . (Join-Path $PSScriptRoot 'DS213-Series.ps1')
+. (Join-Path $PSScriptRoot 'DS213-Logic.ps1')
 [xml]$x=@'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" Title="DS213 Studio · Analyse" Width="1080" Height="685" MinWidth="720" MinHeight="540" WindowStartupLocation="CenterScreen" Background="#0B1120" Foreground="#E8F0FB" FontFamily="Segoe UI" FontSize="14">
 <Window.Resources><Style TargetType="Button"><Setter Property="Padding" Value="13,6"/><Setter Property="Margin" Value="0,0,9,6"/><Setter Property="MinHeight" Value="34"/></Style></Window.Resources>
@@ -46,6 +47,20 @@ Add-Type -AssemblyName PresentationFramework,PresentationCore,WindowsBase
     </ListBox>
    </StackPanel>
   </Border>
+  <Expander Name="DecodePanel" Header="C/D-Protokolldecoder · dieser Block" Foreground="#A8B9D2" Visibility="Collapsed" Margin="0,0,0,7">
+   <StackPanel Margin="3,6,0,0">
+    <WrapPanel>
+     <ComboBox Name="DecodeKind" SelectedIndex="0" Width="177" Margin="0,1,7,6">
+      <ComboBoxItem Content="I²C · C=SCL, D=SDA"/><ComboBoxItem Content="I²C · D=SCL, C=SDA"/>
+      <ComboBoxItem Content="UART 8N1 · C"/><ComboBoxItem Content="UART 8N1 · D"/>
+     </ComboBox>
+     <TextBlock Name="BitLabel" Text="Samples/Bit" Margin="0,6,6,0" Visibility="Collapsed"/>
+     <TextBox Name="BitStep" Width="72" Margin="0,2,6,6" Visibility="Collapsed"/>
+     <Button Name="DecodeGo" Content="Dekodieren"/>
+    </WrapPanel>
+    <TextBox Name="DecodeResults" FontFamily="Consolas" Foreground="#E8F0FB" Background="#121E31" IsReadOnly="True" Height="73" VerticalScrollBarVisibility="Auto" TextWrapping="NoWrap"/>
+   </StackPanel>
+  </Expander>
   <TextBlock Name="Reading" FontFamily="Consolas" TextWrapping="Wrap" Foreground="#D8E6FC" MinHeight="57"/>
   <Grid Name="ShiftPanel" Visibility="Collapsed" Margin="0,6,0,6">
    <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -63,7 +78,7 @@ Add-Type -AssemblyName PresentationFramework,PresentationCore,WindowsBase
 '@
 $window=[Windows.Markup.XamlReader]::Load([Xml.XmlNodeReader]::new($x))
 $ui=@{}
-foreach($n in 'Metadata','OpenFile','SaveCsv','OpenRef','ClearRef','ZoomIn','ZoomOut','Plot','RefPlot','RefRow','RefLabel','PrimaryLabel','CompareStatus','CompareReading','ShiftPanel','ShiftLabel','ShiftBox','ShiftLeft','ShiftRight','ShiftReset','OpenSeries','CollectSeries','SeriesPanel','SeriesInfo','SeriesList','CursorA','CursorB','Reading','Status'){$ui[$n]=$window.FindName($n)}
+foreach($n in 'Metadata','OpenFile','SaveCsv','OpenRef','ClearRef','ZoomIn','ZoomOut','Plot','RefPlot','RefRow','RefLabel','PrimaryLabel','CompareStatus','CompareReading','ShiftPanel','ShiftLabel','ShiftBox','ShiftLeft','ShiftRight','ShiftReset','OpenSeries','CollectSeries','SeriesPanel','SeriesInfo','SeriesList','CursorA','CursorB','Reading','Status','DecodePanel','DecodeKind','BitLabel','BitStep','DecodeGo','DecodeResults'){$ui[$n]=$window.FindName($n)}
 $rec=$null;$first=0;$last=0;$loading=$false;$ref=$null;$comparison=$null;$series=$null;$shifting=$false
 $grid=[Windows.Media.BrushConverter]::new().ConvertFromString('#243651')
 $cyan=[Windows.Media.BrushConverter]::new().ConvertFromString('#64DEF7')
@@ -71,7 +86,7 @@ $gold=[Windows.Media.BrushConverter]::new().ConvertFromString('#FFD16D')
 $marker=[Windows.Media.BrushConverter]::new().ConvertFromString('#CCDBF0')
 function Add-Traces($Canvas,$Data,[int]$From,[int]$To,[switch]$Dashed,[int]$Shift=0){
     $w=$Canvas.ActualWidth;$h=$Canvas.ActualHeight
-    $dx=($w-2)/[Math]::Max(1,$To-$From);$dy=($h-2)/255.0
+    $dx=($w-2)/[Math]::Max(1,$To-$From);$dy=($h-2)*$(if($Data.Format -ceq "ds213.raw-mixed.v1"){0.70}else{1.0})/255.0
     $span=Get-Ds213Overlap -Count $Data.Count -Shift $Shift
     $f=[Math]::Max($From,$span.First);$t=[Math]::Min($To,$span.Last)
     if($f -gt $t){return}
@@ -95,6 +110,36 @@ function Add-Traces($Canvas,$Data,[int]$From,[int]$To,[switch]$Dashed,[int]$Shif
         $null=$Canvas.Children.Add($line)
     }
 }
+function Add-DigitalTraces($Canvas,$Data,[int]$From,[int]$To,[switch]$Dashed,[int]$Shift=0){
+    if($Data.Format -cne 'ds213.raw-mixed.v1'){return}
+    $span=Get-Ds213Overlap -Count $Data.Count -Shift $Shift
+    $f=[Math]::Max($From,$span.First);$t=[Math]::Min($To,$span.Last)
+    if($f -gt $t){return}
+    $dx=($Canvas.ActualWidth-2)/[Math]::Max(1,$To-$From)
+    for($lane=0;$lane -lt 2;$lane++){
+        $k=if($lane){'D'}else{'C'}
+        $brush=if($lane){[Windows.Media.Brushes]::Orchid}else{[Windows.Media.Brushes]::LightGreen}
+        $base=$Canvas.ActualHeight*(0.84+0.12*$lane); $height=[Math]::Min(17.0,$Canvas.ActualHeight*0.09)
+        $line=[Windows.Shapes.Polyline]::new()
+        $line.Stroke=$brush; $line.StrokeThickness=if($Dashed){1.0}else{2.0}
+        if($Dashed){$line.Opacity=0.55;$line.StrokeDashArray=[Windows.Media.DoubleCollection]::Parse('4,3')}
+        $prev=$base-$height*[int]$Data.$k[$f-$Shift]
+        $line.Points.Add([Windows.Point]::new(1+$dx*($f-$From),$prev))
+        for($i=$f+1;$i -le $t;$i++){
+            $x=1+$dx*($i-$From);$y=$base-$height*[int]$Data.$k[$i-$Shift]
+            $line.Points.Add([Windows.Point]::new($x,$prev))
+            if($y -ne $prev){$line.Points.Add([Windows.Point]::new($x,$y))}
+            $prev=$y
+        }
+        $null=$Canvas.Children.Add($line)
+        if(!$Dashed){
+            $label=[Windows.Controls.TextBlock]::new();$label.Text=$k;$label.Foreground=$brush;$label.FontWeight='Bold'
+            $label.Background=[Windows.Media.Brushes]::Black
+            [Windows.Controls.Canvas]::SetLeft($label,5);[Windows.Controls.Canvas]::SetTop($label,$base-$height)
+            $null=$Canvas.Children.Add($label)
+        }
+    }
+}
 function Draw-Panel($Canvas,$Data,[int]$From,[int]$To,[switch]$Main){
     $w=$Canvas.ActualWidth;$h=$Canvas.ActualHeight
     if($w -lt 4 -or $h -lt 4){return}
@@ -107,8 +152,12 @@ function Draw-Panel($Canvas,$Data,[int]$From,[int]$To,[switch]$Main){
     }
     if(!$Data){return}
     Add-Traces $Canvas $Data $From $To
+    Add-DigitalTraces $Canvas $Data $From $To
     if(!$Main){return}
-    if($script:comparison.CanOverlay){Add-Traces $Canvas $script:ref $From $To -Dashed -Shift ([int]$ui.ShiftBox.Value)}
+    if($script:comparison.CanOverlay){
+        Add-Traces $Canvas $script:ref $From $To -Dashed -Shift ([int]$ui.ShiftBox.Value)
+        Add-DigitalTraces $Canvas $script:ref $From $To -Dashed -Shift ([int]$ui.ShiftBox.Value)
+    }
     $dx=($w-2)/[Math]::Max(1,$To-$From)
     foreach($v in [int]$ui.CursorA.Value,[int]$ui.CursorB.Value){
         if($v -ge $From -and $v -le $To){
@@ -158,8 +207,31 @@ function Format-PeriodHint($hint){
         default { 'nicht bestimmbar: zu wenige vollständige Zyklen' }
     }
 }
+function Decode-CurrentWindow {
+    if($script:rec.Format -cne 'ds213.raw-mixed.v1'){return}
+    try{
+        $which=$ui.DecodeKind.SelectedIndex
+        if($which -eq 0){$events=@(Read-Ds213I2c7 $script:rec.C $script:rec.D)}
+        elseif($which -eq 1){$events=@(Read-Ds213I2c7 $script:rec.D $script:rec.C)}
+        else{
+            $rate=0.0;$t=$ui.BitStep.Text.Trim().Replace(',','.')
+            if(![double]::TryParse($t,[Globalization.NumberStyles]::AllowDecimalPoint,[Globalization.CultureInfo]::InvariantCulture,[ref]$rate)){throw 'Bitte Samples/Bit eingeben, keine Baudrate.'}
+            $bits=if($which -eq 2){$script:rec.C}else{$script:rec.D}
+            $events=@(Read-Ds213Uart8N1 $bits $rate)
+        }
+        if(!$events.Count){$ui.DecodeResults.Text='Keine auswertbaren Ereignisse in diesem Block.';return}
+        $ui.DecodeResults.Text=(@(foreach($e in $events){
+            $value=if($e.Status -eq 'Address'){'7 Bit: 0x{0:X2} {1}' -f ($e.Byte -shr 1),$(if($e.Byte -band 1){'Lesen'}else{'Schreiben'})}
+                   elseif($null -ne $e.Byte){'0x{0:X2}' -f $e.Byte}else{''}
+            $ack=if($null -ne $e.Ack){if($e.Ack){'ACK'}else{'NACK'}}else{''}
+            $names=@{Start='Start';Stop='Stopp';Restart='Wiederholter Start';Address='Adresse';Byte='Daten';Open='Kein Stopp im Block';Partial='Unvollständig';Ambiguous='Flanken nicht auflösbar';FramingError='Stoppbit fehlerhaft'}
+            '{0,4}  {1,-25} {2} {3}' -f $e.Start,$names[$e.Status],$value,$ack
+        }) -join [Environment]::NewLine)
+    }catch{$ui.DecodeResults.Text=$_.Exception.Message}
+}
 function Update-Reading {
     if($script:loading -or !$script:rec){return}
+    $ui.DecodePanel.Visibility=if($script:rec.Format -ceq 'ds213.raw-mixed.v1'){'Visible'}else{'Collapsed'}
     $a=[int]$ui.CursorA.Value; $b=[int]$ui.CursorB.Value
     $lo=[Math]::Min($a,$b);$hi=[Math]::Max($a,$b)
     $sa=Get-Ds213RawStats $script:rec.A $lo $hi
@@ -169,6 +241,15 @@ function Update-Reading {
        ('A  Δ {0:+0;-0;0}   Min–Max {1}–{2}   Spitze–Spitze {3}   Ø {4:N1}   RMS {5:N1}' -f ([int]$script:rec.A[$b]-[int]$script:rec.A[$a]),$sa.Minimum,$sa.Maximum,$sa.PeakToPeak,$sa.Mean,$sa.RawRms)
        ('B  Δ {0:+0;-0;0}   Min–Max {1}–{2}   Spitze–Spitze {3}   Ø {4:N1}   RMS {5:N1}' -f ([int]$script:rec.B[$b]-[int]$script:rec.B[$a]),$sb.Minimum,$sb.Maximum,$sb.PeakToPeak,$sb.Mean,$sb.RawRms)
     ) -join [Environment]::NewLine)
+    if($script:rec.Format -ceq 'ds213.raw-mixed.v1'){
+        $c=$script:rec.C;$d=$script:rec.D
+        $cEdges=0;$dEdges=0
+        for($i=$lo+1;$i -le $hi;$i++){
+            if($c[$i] -ne $c[$i-1]){$cEdges++}
+            if($d[$i] -ne $d[$i-1]){$dEdges++}
+        }
+        $ui.Reading.Text+=[Environment]::NewLine+('C  {0} → {1}  |  {2} Flanken    D  {3} → {4}  |  {5} Flanken' -f $c[$a],$c[$b],$cEdges,$d[$a],$d[$b],$dEdges)
+    }
     $pa=Format-PeriodHint (Get-Ds213PeriodHint $script:rec.A $lo $hi)
     $pb=Format-PeriodHint (Get-Ds213PeriodHint $script:rec.B $lo $hi)
     $ui.Reading.Text+=[Environment]::NewLine+('Periodenhinweis A: {0}' -f $pa)+[Environment]::NewLine+('Periodenhinweis B: {0}' -f $pb)
@@ -191,6 +272,7 @@ function Update-Reading {
 function Present($candidate){
     $script:rec=ConvertTo-Ds213Recording $candidate
     $script:first=0;$script:last=[int]$script:rec.Count-1;$script:loading=$true
+    $ui.DecodeResults.Text='';$ui.DecodePanel.IsExpanded=$false
     $ui.CursorA.Maximum=$script:last;$ui.CursorB.Maximum=$script:last
     $ui.CursorA.Value=0;$ui.CursorB.Value=$script:last;$script:loading=$false
     $ui.CursorA.IsEnabled=$true;$ui.CursorB.IsEnabled=$true;$ui.SaveCsv.IsEnabled=$true
@@ -216,6 +298,7 @@ function Select-SeriesWindow([int]$Index) {
         'counter-reset' {'Der Gerätezähler ist zurückgesprungen. Die Serie wurde angehalten.'}
         default {'Dieser Abruf lieferte keine auswertbaren Daten. Es wird keine Kurve ergänzt.'}
     }
+    $ui.DecodePanel.Visibility='Collapsed';$ui.DecodeResults.Text=''
     foreach($n in 'SaveCsv','OpenRef','ZoomIn','ZoomOut','CursorA','CursorB'){$ui[$n].IsEnabled=$false}
     Draw
 }
@@ -330,6 +413,12 @@ $ui.ShiftRight.Add_Click({if($script:comparison.CanOverlay){$ui.ShiftBox.Value=[
 $ui.ShiftReset.Add_Click({$ui.ShiftBox.Value=0})
 $ui.Plot.Add_SizeChanged({Draw})
 $ui.RefPlot.Add_SizeChanged({Draw})
+$ui.DecodeGo.Add_Click({Decode-CurrentWindow})
+$ui.DecodeKind.Add_SelectionChanged({
+    $ui.DecodeResults.Text=''
+    $v=if($ui.DecodeKind.SelectedIndex -ge 2){'Visible'}else{'Collapsed'}
+    $ui.BitLabel.Visibility=$v;$ui.BitStep.Visibility=$v
+})
 $ui.CursorA.Add_ValueChanged({Update-Reading})
 $ui.CursorB.Add_ValueChanged({Update-Reading})
 $ui.OpenFile.Add_Click({
@@ -369,13 +458,23 @@ if($SelfTest){
             $ui.SeriesList.SelectedIndex=$i
             $e=$script:series.Entries[$i]
             if($e.Status -eq 'captured'){
-                if($script:rec.Count -ne $e.Capture.Count -or $ui.Plot.Children.Count -ne 24 -or !$ui.SaveCsv.IsEnabled){throw 'Messfenster nicht einzeln auswählbar.'}
+                if($script:rec.Count -ne $e.Capture.Count -or $ui.Plot.Children.Count -ne $(if($e.Capture.Format -ceq 'ds213.raw-mixed.v1'){28}else{24}) -or !$ui.SaveCsv.IsEnabled){throw 'Messfenster nicht einzeln auswählbar.'}
             }else{
                 if($script:rec -or $ui.Plot.Children.Count -ne 20 -or $ui.SaveCsv.IsEnabled -or $ui.Reading.Text){throw 'Datenlücke wurde nicht sauber angezeigt.'}
             }
         }
         $window.Close()
         'DS213_FILMSTREIFEN_SELFTEST_OK'
+        return
+    }
+    if($script:rec.Format -ceq 'ds213.raw-mixed.v1' -and !$ReferencePath){
+        if($ui.Plot.Children.Count -ne 28 -or !$ui.Reading.Text.Contains('Flanken')){throw 'Vierkanalansicht unvollständig.'}
+        if($ui.DecodePanel.Visibility -ne 'Visible'){throw 'Protokolldecoder fehlt.'}
+        $ui.DecodePanel.IsExpanded=$true
+        $ui.DecodeGo.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+        if(!$ui.DecodeResults.Text){throw 'Protokolldecoder hat keinen Status gemeldet.'}
+        $window.Close()
+        'DS213_MIXED_ANALYSE_SELFTEST_OK'
         return
     }
     if($ReferencePath){

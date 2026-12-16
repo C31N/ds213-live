@@ -5,9 +5,11 @@ function ConvertTo-Ds213Recording {
         $t=[ordered]@{}; foreach($p in $Data.PSObject.Properties){$t[$p.Name]=$p.Value};$t
     }
     $keys=@('Format','Origin','ReceivedUtc','Publication','Count','TimebaseIndex','RangeA','CouplingA','RangeB','CouplingB','PositionA','PositionB','A','B')
+    $mixed=$d.Format -ceq 'ds213.raw-mixed.v1'
+    if($mixed){$keys+=@('C','D')}
     if($d.psbase.Count -ne $keys.Count){throw 'Unerwartete Aufnahmedaten.'}
     foreach($k in $keys){if(!$d.Contains($k)){throw ('Fehlendes Feld: '+$k)}}
-    if($d.Format -cne 'ds213.raw-pair.v1' -or $d.Origin -cnotin 'device-window','demo' -or $d.ReceivedUtc -isnot [string]){
+    if($d.Format -cnotin 'ds213.raw-pair.v1','ds213.raw-mixed.v1' -or $d.Origin -cnotin 'device-window','demo' -or $d.ReceivedUtc -isnot [string]){
         throw 'Unbekanntes Aufnahmeformat.'
     }
     $time=[datetimeoffset]::MinValue
@@ -18,15 +20,15 @@ function ConvertTo-Ds213Recording {
     }
     $n=N $d.Count 16 512
     $o=[ordered]@{
-        Format='ds213.raw-pair.v1'; Origin=$d.Origin; ReceivedUtc=$time.UtcDateTime.ToString('O')
+        Format=$d.Format; Origin=$d.Origin; ReceivedUtc=$time.UtcDateTime.ToString('O')
         Publication=(N $d.Publication 0 4294967295); Count=$n; TimebaseIndex=(N $d.TimebaseIndex 0 21)
         RangeA=(N $d.RangeA 0 9); CouplingA=(N $d.CouplingA 0 4)
         RangeB=(N $d.RangeB 0 9); CouplingB=(N $d.CouplingB 0 4)
         PositionA=(N $d.PositionA 5 195); PositionB=(N $d.PositionB 5 195)
     }
-    foreach($k in 'A','B'){
+    foreach($k in $keys.Where({$_ -cin 'A','B','C','D'})){
         if(($d[$k] -isnot [Array] -and $d[$k] -isnot [Collections.IList]) -or $d[$k].Count -ne $n){throw 'Kanal ist unvollständig.'}
-        $o[$k]=[byte[]]@(foreach($x in $d[$k]){N $x 0 255})
+        $max=if($k -cin 'C','D'){1}else{255}; $o[$k]=[byte[]]@(foreach($x in $d[$k]){N $x 0 $max})
     }
     [pscustomobject]$o
 }
@@ -70,8 +72,13 @@ function Export-Ds213Recording($Data,[string]$Path,[switch]$Overwrite){
 function Export-Ds213RecordingCsv($Data,[string]$Path,[switch]$Overwrite){
     $p=ConvertTo-Ds213Recording $Data
     $s=[Text.StringBuilder]::new()
-    $null=$s.AppendLine('sample_index,a_adc_count,b_adc_count')
-    for($i=0;$i -lt $p.Count;$i++){$null=$s.AppendLine(('{0},{1},{2}' -f $i,$p.A[$i],$p.B[$i]))}
+    $mixed=$p.Format -ceq 'ds213.raw-mixed.v1'
+    $null=$s.AppendLine($(if($mixed){'sample_index,a_adc_count,b_adc_count,c_logic,d_logic'}else{'sample_index,a_adc_count,b_adc_count'}))
+    for($i=0;$i -lt $p.Count;$i++){
+        $line='{0},{1},{2}' -f $i,$p.A[$i],$p.B[$i]
+        if($mixed){$line+=(',{0},{1}' -f $p.C[$i],$p.D[$i])}
+        $null=$s.AppendLine($line)
+    }
     Write-Ds213AtomicText $Path $s.ToString() -Overwrite:$Overwrite
 }
 function Get-Ds213RawStats([byte[]]$Values,[int]$Start,[int]$End){
@@ -95,7 +102,7 @@ function New-Ds213DemoRecording {
 function Get-Ds213Comparison {
     param([Parameter(Mandatory)]$Primary,[Parameter(Mandatory)]$Reference)
     $keys=[ordered]@{
-        Origin='Quelle (Demo/Gerät)';Count='Punktzahl';TimebaseIndex='Zeitbasis-Einstellung'
+        Format='Kanalformat'; Origin='Quelle (Demo/Gerät)';Count='Punktzahl';TimebaseIndex='Zeitbasis-Einstellung'
         RangeA='Bereich A';CouplingA='Kopplung A';PositionA='Position A'
         RangeB='Bereich B';CouplingB='Kopplung B';PositionB='Position B'
     }
