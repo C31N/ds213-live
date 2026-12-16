@@ -2,7 +2,7 @@
 setlocal
 where pwsh.exe >nul 2>nul
 if errorlevel 1 (
-  echo PowerShell 7.6 oder neuer (x64) wurde nicht gefunden. Siehe START-HIER.html.
+  echo PowerShell 7.6 oder neuer in x64 wurde nicht gefunden. Siehe START-HIER.html.
   pause
   exit /b 1
 )
