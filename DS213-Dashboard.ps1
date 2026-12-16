@@ -51,32 +51,47 @@ $brushB=New-Brush '#FFD16D'
 $brushDim=New-Brush '#849AB5'
 $brushGreen=New-Brush '#86E6B1'
 $brushOrange=New-Brush '#FFC780'
+$script:plotWidth=0.0
+$script:plotHeight=0.0
+$script:plotSeries=@()
 function Draw-Plot {
     $canvas=$ui.Plot
     $w=$canvas.ActualWidth; $h=$canvas.ActualHeight
     if($w -le 3 -or $h -le 3){return}
-    $canvas.Children.Clear()
-    # Reserve one device-independent pixel at the edges to keep lines visible.
-    for($i=0;$i -le 10;$i++){
-        $l=[Windows.Shapes.Line]::new(); $l.X1=1+($w-2)*$i/10; $l.X2=$l.X1; $l.Y1=1; $l.Y2=$h-1; $l.Stroke=$brushGrid
-        $null=$canvas.Children.Add($l)
-    }
-    for($i=0;$i -le 8;$i++){
-        $l=[Windows.Shapes.Line]::new(); $l.Y1=1+($h-2)*$i/8; $l.Y2=$l.Y1; $l.X1=1; $l.X2=$w-1; $l.Stroke=$brushGrid
-        $null=$canvas.Children.Add($l)
-    }
-    foreach($series in @(@{Data=$script:cachedA;Color=$brushA},@{Data=$script:cachedB;Color=$brushB})){
-        $a=$series.Data
-        if($a.Count -lt 2){continue}
-        $line=[Windows.Shapes.Polyline]::new()
-        $line.Stroke=$series.Color; $line.StrokeThickness=2
-        if(-not $script:curvesFresh){ $line.Opacity=0.38 }
-        $points=[Windows.Media.PointCollection]::new()
-        for($i=0;$i -lt $a.Count;$i++){
-            $null=$points.Add([Windows.Point]::new(1+($w-2)*$i/($a.Count-1),1+($h-2)*(255-[int]$a[$i])/255))
+    if($w -ne $script:plotWidth -or $h -ne $script:plotHeight){
+        $canvas.Children.Clear()
+        # The grid is static until the plot size changes.
+        for($i=0;$i -le 10;$i++){
+            $l=[Windows.Shapes.Line]::new(); $l.X1=1+($w-2)*$i/10; $l.X2=$l.X1; $l.Y1=1; $l.Y2=$h-1; $l.Stroke=$brushGrid
+            $null=$canvas.Children.Add($l)
         }
+        for($i=0;$i -le 8;$i++){
+            $l=[Windows.Shapes.Line]::new(); $l.Y1=1+($h-2)*$i/8; $l.Y2=$l.Y1; $l.X1=1; $l.X2=$w-1; $l.Stroke=$brushGrid
+            $null=$canvas.Children.Add($l)
+        }
+        $script:plotSeries=@(foreach($color in $brushA,$brushB){
+            $line=[Windows.Shapes.Polyline]::new()
+            $line.Stroke=$color; $line.StrokeThickness=2
+            $null=$canvas.Children.Add($line)
+            $line
+        })
+        $script:plotWidth=$w; $script:plotHeight=$h
+    }
+    $opacity=if($script:curvesFresh){1.0}else{0.38}
+    $dy=($h-2)/255.0
+    for($ch=0;$ch -lt 2;$ch++){
+        $a=if($ch){,$script:cachedB}else{,$script:cachedA}
+        $line=$script:plotSeries[$ch]
+        $line.Opacity=$opacity
+        if($a.Count -lt 2){$line.Visibility='Collapsed'; continue}
+        $dx=($w-2)/($a.Count-1)
+        $points=[Windows.Media.PointCollection]::new([int]$a.Count)
+        for($i=0;$i -lt $a.Count;$i++){
+            $points.Add([Windows.Point]::new(1+$dx*$i,1+$dy*(255-[int]$a[$i])))
+        }
+        $points.Freeze()
         $line.Points=$points
-        $null=$canvas.Children.Add($line)
+        $line.Visibility='Visible'
     }
 }
 function Sync-Input {
@@ -171,7 +186,7 @@ function Present-Frame($f){
             $ui.Badge.Text=$(if(!$f.Running){'ANGEHALTEN'}elseif($taking){'LIVE'}else{'WARTE AUF MESSBLOCK'})+$suffix
             $ui.Badge.Foreground=$brushGreen
             $ui.FrameStamp.Text=$(if($taking){$script:lastFrame.ToString('HH:mm:ss.fff')}else{'Keine neuen Kurvendaten'})
-            $ui.Footer.Text=if($isDemo){'Simulation · keine USB-Verbindung und keine Messung.'}else{'Freigegeben am Gerät. Zugriff endet automatisch; Eingaben werden nie nach Ablauf erneut gesendet.'}
+            $ui.Footer.Text=if($isDemo){'Simulation · keine USB-Verbindung und keine Messung.'}else{if($f.CableMode){'Kabelmodus: USB-Verbindung gibt den Zugriff frei. Abziehen beendet ihn.'}else{'Freigegeben am Gerät. Zugriff endet automatisch; Eingaben werden nie nach Ablauf erneut gesendet.'}}
             if($null -ne $f.TimebaseIndex -and $f.TimebaseIndex -in 0..21){
                 $ui.Footer.Text += '  ·  Gerät: '+$timeNames[[int]$f.TimebaseIndex]+'/div  ·  '+$(if($f.Running){'RUN'}else{'HOLD'})
             }
@@ -179,7 +194,7 @@ function Present-Frame($f){
         Locked {
             $ui.Badge.Text='USB GESPERRT'+$suffix; $ui.Badge.Foreground=$brushOrange
             $ui.FrameStamp.Text='Nicht live'
-            $ui.Footer.Text='Am DS213 ■ und ● bis zum Piepton halten. Die lokale Freigabe läuft nach 60 Sekunden ab.'
+            $ui.Footer.Text=if($f.CableMode){'Der USB-Zugriff ist am Gerät gesperrt. ■ + ● schaltet die lokale Sperre um.'}else{'Am DS213 ■ und ● bis zum Piepton halten. Die lokale Freigabe läuft nach 60 Sekunden ab.'}
         }
         Ready {
             $ui.Badge.Text=$(if($f.Running){'WARTE AUF MESSBLOCK'}else{'ANGEHALTEN'})+$suffix
@@ -431,7 +446,7 @@ if($LocalInterface){
     $window.Title += ' · lokale Schnittstelle aktiv'
 }
 $timer=[Windows.Threading.DispatcherTimer]::new()
-$timer.Interval=[TimeSpan]::FromMilliseconds(400)
+$timer.Interval=[TimeSpan]::FromMilliseconds(50)
 $timer.Add_Tick({try {Storage-Tick} catch {$script:message='Darstellungs- oder Verbindungsfehler.'}})
 $window.Add_Closed({
     $timer.Stop()
