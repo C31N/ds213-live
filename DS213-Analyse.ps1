@@ -113,9 +113,12 @@ if($Path){Present (Import-Ds213Recording $Path)}
 elseif($Demo -or $SelfTest){Present (New-Ds213DemoRecording)}
 if($SelfTest){
     $window.Show();$window.UpdateLayout()
-    $ui.CursorA.Value=125;$ui.CursorB.Value=150
+    $i1=if($Path){1}else{125};$i2=if($Path){[Math]::Min(150,$rec.Count-1)}else{150}
+    $ui.CursorA.Value=$i1;$ui.CursorB.Value=$i2
     $ui.ZoomIn.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
-    if($first -ne 125 -or $last -ne 150 -or $ui.Plot.Children.Count -ne 24 -or $ui.Reading.Text -notmatch '255'){throw 'Analyseansicht hat Auswahl oder Spitze nicht korrekt dargestellt.'}
+    $wanted=Get-Ds213RawStats $rec.A $i1 $i2
+    $expected='Min–Max {0}–{1}' -f $wanted.Minimum,$wanted.Maximum
+    if($first -ne $i1 -or $last -ne $i2 -or $ui.Plot.Children.Count -ne 24 -or !$ui.Reading.Text.Contains($expected) -or (!$Path -and !$ui.Reading.Text.Contains('255'))){throw 'Analyseansicht hat Auswahl oder Messwerte nicht korrekt dargestellt.'}
     $window.Close()
     'DS213_ANALYSE_SELFTEST_OK'
     return
