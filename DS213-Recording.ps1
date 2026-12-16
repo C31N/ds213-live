@@ -91,3 +91,24 @@ function New-Ds213DemoRecording {
         Count=353;TimebaseIndex=15;RangeA=7;CouplingA=1;RangeB=7;CouplingB=1;PositionA=95;PositionB=95;A=$a;B=$b
     })
 }
+
+function Get-Ds213Comparison {
+    param([Parameter(Mandatory)]$Primary,[Parameter(Mandatory)]$Reference)
+    $keys=[ordered]@{
+        Origin='Quelle (Demo/Gerät)';Count='Punktzahl';TimebaseIndex='Zeitbasis-Einstellung'
+        RangeA='Bereich A';CouplingA='Kopplung A';PositionA='Position A'
+        RangeB='Bereich B';CouplingB='Kopplung B';PositionB='Position B'
+    }
+    $different=@(foreach($k in $keys.Keys){if($Primary.$k -cne $Reference.$k){$keys[$k]}})
+    [pscustomobject]@{CanOverlay=$different.Count -eq 0; Differences=[string[]]$different}
+}
+function Get-Ds213ComparisonCursor {
+    param($Primary,$Reference,[int]$Index)
+    if(!(Get-Ds213Comparison $Primary $Reference).CanOverlay){throw 'Kein gemeinsamer Rohwertvergleich bei abweichenden Metadaten.'}
+    if($Index -lt 0 -or $Index -ge $Primary.Count){throw 'Vergleichsindex außerhalb der Aufnahme.'}
+    [pscustomobject]@{
+        Index=$Index
+        A=([int]$Primary.A[$Index]-[int]$Reference.A[$Index])
+        B=([int]$Primary.B[$Index]-[int]$Reference.B[$Index])
+    }
+}

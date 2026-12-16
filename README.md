@@ -23,6 +23,8 @@ Mit privatem USB-Laborprofil **0225** im laufenden Messbetrieb **Messblock siche
 
 In **Offline-Analyse…** lässt sich eine `.ds213rec`-Datei auch ohne Gerät öffnen. Die zwei Cursor grenzen die Auswahl ein; die Statistik gilt nur für die Stelle zwischen ihnen. CSV enthält je Zeile den Sampleindex und beide unkalibrierten ADC-Codes. Die native Aufnahme enthält zusätzlich den Software-Publikationszähler, den Empfangszeitpunkt am PC und Geräteeinstellungen. Publikationszähler und Empfangszeitpunkt sind keine Hardware-Trigger-ID und keine Abtastzeit. Das Format speichert einzelne Messfenster, keinen lückenlosen Strom. Deshalb gibt es keine angezeigte Volt-, Zeit- oder Frequenzmessung auf Basis dieser Rohdaten. Der Geräte-Mittelwert in Live bleibt separat gekennzeichnet.
 
+Mit **Vergleich laden…** in der Offline-Analyse lassen sich zwei Dateien öffnen. Bei gleicher Punktzahl, Quelle (Gerät oder Demo) und gleichen gespeicherten Geräteeinstellungen erscheint die zweite Kurve gestrichelt über der ersten. Die zwei Cursor zeigen Unterschiede in ADC-Codes an exakt demselben Index. Das ist keine Trigger- oder Phasenausrichtung und keine Kalibrierung. Weichen Einstellungen oder Punktzahl ab, zeigt das Programm zwei getrennte Fenster mit eigenen Indizes und nennt die Unterschiede. Weder werden Punkte ergänzt noch wird zwischen Messfenstern eine Zeitachse konstruiert. CSV exportiert weiterhin nur die geöffnete Hauptaufnahme.
+
 **Referenz merken** legt die aktuelle A-Vorschau als gestrichelte Vergleichskurve hinter die Live-Kurve. Bei abweichenden Einstellungen oder einer unterbrochenen Messung wird die Referenz ausgeblendet. Sie ist kein Bestandteil einer Rohaufnahme.
 
 Die unabhängige Analyse kann auch direkt gestartet werden:

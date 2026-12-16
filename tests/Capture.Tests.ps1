@@ -61,3 +61,23 @@ try{
     try{$null=Import-Ds213Recording $rec;throw 'ACCEPTED_PARTIAL'}catch{if($_.Exception.Message -eq 'ACCEPTED_PARTIAL'){throw}}
 }finally{[IO.File]::Delete($rec);[IO.File]::Delete($csv)}
 'FULL_CAPTURE_ROUNDTRIP_OK'
+
+$m=New-Ds213DemoRecording
+$r=ConvertTo-Ds213Recording $m
+$r.Publication=3278
+$r.ReceivedUtc='2026-01-02T03:04:05.0000000Z'
+$r.A[78]=[byte](([int]$r.A[78]+3)%256)
+$cmp=Get-Ds213Comparison $m $r
+$diff=Get-Ds213ComparisonCursor $m $r 78
+if(!$cmp.CanOverlay -or $diff.A -ne -3 -or $diff.B -ne 0){throw 'Identical acquisition setup should preserve raw values and support numeric difference'}
+foreach($change in @(@('TimebaseIndex',14),@('RangeA',6),@('CouplingA',2),@('PositionA',94),
+                     @('RangeB',6),@('CouplingB',2),@('PositionB',94),@('Origin','device-window'),@('Count',240))){
+    $alt=ConvertTo-Ds213Recording $m
+    $alt.($change[0])=$change[1]
+    if($change[0] -eq 'Count'){
+        $alt.A=[byte[]]$alt.A[0..239];$alt.B=[byte[]]$alt.B[0..239]
+    }
+    if((Get-Ds213Comparison $m $alt).CanOverlay){throw "Mismatch should separate: $($change[0])"}
+    try{$null=Get-Ds213ComparisonCursor $m $alt 1;throw 'OVERLAY_MISMATCH'}catch{if($_.Exception.Message -eq 'OVERLAY_MISMATCH'){throw}}
+}
+'COMPARISON_COMPATIBILITY_OK'
