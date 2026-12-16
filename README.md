@@ -25,6 +25,19 @@ In **Offline-Analyse…** lässt sich eine `.ds213rec`-Datei auch ohne Gerät ö
 
 Mit **Vergleich laden…** in der Offline-Analyse lassen sich zwei Dateien öffnen. Bei gleicher Punktzahl, Quelle (Gerät oder Demo) und gleichen gespeicherten Geräteeinstellungen erscheint die zweite Kurve gestrichelt über der ersten. Die zwei Cursor zeigen Unterschiede in ADC-Codes an exakt demselben Index. Das ist keine Trigger- oder Phasenausrichtung und keine Kalibrierung. Weichen Einstellungen oder Punktzahl ab, zeigt das Programm zwei getrennte Fenster mit eigenen Indizes und nennt die Unterschiede. Weder werden Punkte ergänzt noch wird zwischen Messfenstern eine Zeitachse konstruiert. CSV exportiert weiterhin nur die geöffnete Hauptaufnahme.
 
+### Aufnahmeserie als Filmstreifen
+
+In **Offline-Analyse…** kannst du **10 Blöcke aufnehmen…** wählen, wenn das Live-Dashboard mit lokaler Schnittstelle geöffnet ist. Die Abfragen laufen nacheinander; das aktuelle Ergebnis wird nach jedem Abruf lokal gespeichert. Das Live-Dashboard bleibt Eigentümer der USB-Verbindung. Bei einer unterbrochenen Verbindung oder einem erkannten Zählerrücksprung stoppt die Serie; vorhandene Blöcke bleiben in der Datei. Dieselbe Firmware-Publikation wird nicht als neues Fenster übernommen.
+
+Mit **Filmstreifen öffnen…** kannst du eine Serien-Datei (*.ds213series) oder bis zu 64 einzelne Aufnahmen (*.ds213rec) auswählen. Einzeldateien werden nach Empfangszeit am PC sortiert. Jede Kachel zeigt ein in sich vollständiges übertragenes Fenster; die Anzahl der Samplepaare kann auch bei unveränderter Zeitbasis wechseln. Fehlende Abrufe haben eine eigene Kachel, keine Kurve und keinen CSV-Export. Es gibt keine verbundene Zeitachse. Der Verlauf zwischen den Fenstern ist nicht erfasst; die beim Überfahren angezeigte PC-Empfangszeit ist keine Gerätezeit. Ein Klick zeigt ausschließlich das gewählte Fenster in der Analyse. CSV exportiert nur dieses Fenster.
+
+Optional lässt sich die Serie über eine lokale Kommandozeile anstoßen, wenn das Dashboard mit '-LocalInterface' läuft:
+
+~~~powershell
+pwsh -NoProfile -File .\DS213-Collect.ps1 -Path .\messung.ds213series -Count 5 -PauseMs 800
+pwsh -NoProfile -STA -File .\DS213-Analyse.ps1 -SeriesPath .\messung.ds213series
+~~~
+
 **Referenz merken** legt die aktuelle A-Vorschau als gestrichelte Vergleichskurve hinter die Live-Kurve. Bei abweichenden Einstellungen oder einer unterbrochenen Messung wird die Referenz ausgeblendet. Sie ist kein Bestandteil einer Rohaufnahme.
 
 Die unabhängige Analyse kann auch direkt gestartet werden:
@@ -75,6 +88,7 @@ pwsh -NoProfile -File .\tests\Transport.Tests.ps1
 pwsh -NoProfile -File .\tests\Worker.Tests.ps1
 pwsh -NoProfile -File .\tests\Paired.Tests.ps1
 pwsh -NoProfile -File .\tests\Capture.Tests.ps1
+pwsh -NoProfile -File .\tests\Series.Tests.ps1
 pwsh -STA -NoProfile -File .\DS213-Analyse.ps1 -SelfTest
 pwsh -STA -NoProfile -File .\DS213-Dashboard.ps1 -SelfTest
 ```

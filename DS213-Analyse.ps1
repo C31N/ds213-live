@@ -1,8 +1,9 @@
 ﻿[CmdletBinding()]
-param([string]$Path,[string]$ReferencePath,[switch]$Demo,[switch]$SelfTest)
+param([string]$Path,[string]$ReferencePath,[string]$SeriesPath,[switch]$Demo,[switch]$SelfTest)
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName PresentationFramework,PresentationCore,WindowsBase
 . (Join-Path $PSScriptRoot 'DS213-Recording.ps1')
+. (Join-Path $PSScriptRoot 'DS213-Series.ps1')
 [xml]$x=@'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" Title="DS213 Studio · Analyse" Width="1080" Height="685" MinWidth="720" MinHeight="540" WindowStartupLocation="CenterScreen" Background="#0B1120" Foreground="#E8F0FB" FontFamily="Segoe UI" FontSize="14">
 <Window.Resources><Style TargetType="Button"><Setter Property="Padding" Value="13,6"/><Setter Property="Margin" Value="0,0,9,6"/><Setter Property="MinHeight" Value="34"/></Style></Window.Resources>
@@ -13,7 +14,7 @@ Add-Type -AssemblyName PresentationFramework,PresentationCore,WindowsBase
   <TextBlock Name="Metadata" Foreground="#A8B9D2" TextWrapping="Wrap" Margin="0,5,0,6"/><TextBlock Name="CompareStatus" Foreground="#FFD16D" TextWrapping="Wrap" Margin="0,0,0,9" Visibility="Collapsed"/>
  </StackPanel>
  <WrapPanel Grid.Row="1">
-  <Button Name="OpenFile" Content="Aufnahme öffnen…"/><Button Name="SaveCsv" Content="CSV exportieren…" IsEnabled="False"/>
+  <Button Name="OpenFile" Content="Aufnahme öffnen…"/><Button Name="OpenSeries" Content="Filmstreifen öffnen…"/><Button Name="CollectSeries" Content="10 Blöcke aufnehmen…" ToolTip="Live-Dashboard mit lokaler Schnittstelle erforderlich; kein kontinuierlicher Mitschnitt."/><Button Name="SaveCsv" Content="CSV exportieren…" IsEnabled="False"/>
   <Button Name="OpenRef" Content="Vergleich laden…" IsEnabled="False"/><Button Name="ClearRef" Content="Vergleich lösen" IsEnabled="False"/><Button Name="ZoomIn" Content="Auswahl vergrößern" IsEnabled="False"/><Button Name="ZoomOut" Content="Ganzes Fenster" IsEnabled="False"/>
   <TextBlock Text="Kanal A" Foreground="#64DEF7" Margin="15,8,12,0"/><TextBlock Text="Kanal B" Foreground="#FFD16D" Margin="0,8,0,0"/>
  </WrapPanel>
@@ -34,7 +35,17 @@ Add-Type -AssemblyName PresentationFramework,PresentationCore,WindowsBase
   <TextBlock Text="Cursor 1" Margin="0,0,10,0"/><Slider Grid.Column="1" Name="CursorA" Minimum="0" Maximum="1" TickFrequency="1" IsSnapToTickEnabled="True" IsEnabled="False"/>
   <TextBlock Grid.Column="3" Text="Cursor 2" Margin="0,0,10,0"/><Slider Grid.Column="4" Name="CursorB" Minimum="0" Maximum="1" TickFrequency="1" IsSnapToTickEnabled="True" IsEnabled="False"/>
  </Grid>
- <StackPanel Grid.Row="4" Margin="0,12,0,0">
+  <StackPanel Grid.Row="4" Margin="0,12,0,0">
+  <Border Name="SeriesPanel" Visibility="Collapsed" Background="#121E31" CornerRadius="10" Padding="9,7" Margin="0,0,0,8">
+   <StackPanel>
+    <TextBlock Name="SeriesInfo" TextWrapping="Wrap" Foreground="#A8B9D2" FontSize="12" Margin="2,0,0,5"/>
+    <ListBox Name="SeriesList" Background="Transparent" BorderThickness="0" Height="73"
+             ScrollViewer.VerticalScrollBarVisibility="Disabled" ScrollViewer.HorizontalScrollBarVisibility="Auto">
+     <ListBox.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ListBox.ItemsPanel>
+     <ListBox.ItemContainerStyle><Style TargetType="ListBoxItem"><Setter Property="Padding" Value="1"/><Setter Property="Margin" Value="0,0,6,0"/><Setter Property="MinWidth" Value="135"/><Setter Property="Background" Value="#21344D"/></Style></ListBox.ItemContainerStyle>
+    </ListBox>
+   </StackPanel>
+  </Border>
   <TextBlock Name="Reading" FontFamily="Consolas" TextWrapping="Wrap" Foreground="#D8E6FC" MinHeight="57"/>
   <TextBlock Name="CompareReading" FontFamily="Consolas" TextWrapping="Wrap" Foreground="#A8B9D2" Visibility="Collapsed"/><TextBlock Name="Status" TextWrapping="Wrap" Foreground="#A8B9D2" Margin="0,7,0,0"/>
  </StackPanel>
@@ -43,8 +54,8 @@ Add-Type -AssemblyName PresentationFramework,PresentationCore,WindowsBase
 '@
 $window=[Windows.Markup.XamlReader]::Load([Xml.XmlNodeReader]::new($x))
 $ui=@{}
-foreach($n in 'Metadata','OpenFile','SaveCsv','OpenRef','ClearRef','ZoomIn','ZoomOut','Plot','RefPlot','RefRow','RefLabel','PrimaryLabel','CompareStatus','CompareReading','CursorA','CursorB','Reading','Status'){$ui[$n]=$window.FindName($n)}
-$rec=$null;$first=0;$last=0;$loading=$false;$ref=$null;$comparison=$null
+foreach($n in 'Metadata','OpenFile','SaveCsv','OpenRef','ClearRef','ZoomIn','ZoomOut','Plot','RefPlot','RefRow','RefLabel','PrimaryLabel','CompareStatus','CompareReading','OpenSeries','CollectSeries','SeriesPanel','SeriesInfo','SeriesList','CursorA','CursorB','Reading','Status'){$ui[$n]=$window.FindName($n)}
+$rec=$null;$first=0;$last=0;$loading=$false;$ref=$null;$comparison=$null;$series=$null
 $grid=[Windows.Media.BrushConverter]::new().ConvertFromString('#243651')
 $cyan=[Windows.Media.BrushConverter]::new().ConvertFromString('#64DEF7')
 $gold=[Windows.Media.BrushConverter]::new().ConvertFromString('#FFD16D')
@@ -141,13 +152,137 @@ function Present($candidate){
     $ui.Status.Text='X: Sampleindex · Y und Statistik: rohe ADC-Codes (RMS einschließlich Offset). Volt, Frequenz und Zeitabstand nicht verifiziert.'
     Set-Reference $script:ref
 }
+function Select-SeriesWindow([int]$Index) {
+    if(!$script:series -or $Index -lt 0 -or $Index -ge $script:series.Entries.Count){return}
+    $entry=$script:series.Entries[$Index]
+    Set-Reference $null
+    if($entry.Status -eq 'captured'){
+        Present $entry.Capture
+        return
+    }
+    $script:rec=$null
+    $ui.Metadata.Text="Abruf $($entry.Slot) · kein Messfenster"
+    $ui.Reading.Text=''
+    $ui.Status.Text=switch($entry.Status){
+        'same-publication' {'Das Gerät lieferte denselben Publikationszähler. Kein neuer Messblock gespeichert.'}
+        'counter-reset' {'Der Gerätezähler ist zurückgesprungen. Die Serie wurde angehalten.'}
+        default {'Dieser Abruf lieferte keine auswertbaren Daten. Es wird keine Kurve ergänzt.'}
+    }
+    foreach($n in 'SaveCsv','OpenRef','ZoomIn','ZoomOut','CursorA','CursorB'){$ui[$n].IsEnabled=$false}
+    Draw
+}
+function Present-Series($Data) {
+    $script:series=ConvertTo-Ds213Series $Data
+    $ui.SeriesList.Items.Clear()
+    $saved=0
+    foreach($entry in $script:series.Entries){
+        $item=[Windows.Controls.ListBoxItem]::new()
+        $slot=$entry.Slot
+        $text=[Windows.Controls.TextBlock]::new();$text.FontSize=12
+        if($entry.Status -eq 'captured'){
+            $cap=$entry.Capture; $saved++
+            $text.Text=('#{0:D2}  ·  {1} Paare' -f $slot,$cap.Count)
+            $item.ToolTip='Empfang am PC (UTC): '+$cap.ReceivedUtc+' · Block '+$cap.Publication
+        }else{
+            $text.Text=('#{0:D2}  ·  kein Block' -f $slot);$text.Foreground=$gold
+            $item.ToolTip='Keine Messdaten für diesen Abruf.'
+        }
+        $panel=[Windows.Controls.StackPanel]::new()
+        $panel.Margin=[Windows.Thickness]::new(4,2,4,0)
+        $null=$panel.Children.Add($text)
+        if($entry.Status -eq 'captured'){
+            $thumb=[Windows.Controls.Canvas]::new();$thumb.Width=128;$thumb.Height=25
+            foreach($ch in 'A','B'){
+                $line=[Windows.Shapes.Polyline]::new()
+                $line.Stroke=if($ch -eq 'A'){$cyan}else{$gold}
+                $line.StrokeThickness=0.9
+                $y=$entry.Capture.$ch
+                for($i=0;$i -lt $y.Count;$i++){
+                    $line.Points.Add([Windows.Point]::new(1+126.0*$i/($y.Count-1),1+23.0*(255-[int]$y[$i])/255))
+                }
+                $null=$thumb.Children.Add($line)
+            }
+            $null=$panel.Children.Add($thumb)
+        }
+        $item.Content=$panel
+        $desc=if($entry.Status -eq 'captured'){"Abruf $slot, $($entry.Capture.Count) Samplepaare"}else{"Abruf $slot, kein Messblock"}
+        [Windows.Automation.AutomationProperties]::SetName($item,$desc)
+        $null=$ui.SeriesList.Items.Add($item)
+    }
+    $type=if($script:series.Source -eq 'files'){'Aus Einzeldateien · nach PC-Empfang sortiert'}elseif($script:series.Source -eq 'demo'){'DEMO'}else{'Geräteaufnahmen'}
+    $ui.SeriesInfo.Text="$type · $saved Messfenster, $($script:series.Entries.Count) von $($script:series.RequestedSlots) Abrufen · Zwischen Fenstern ist der Signalverlauf unbekannt."
+    $ui.SeriesPanel.Visibility='Visible'
+    $ui.SeriesList.SelectedIndex=0
+}
+function Clear-Series {
+    $script:series=$null;$ui.SeriesList.Items.Clear();$ui.SeriesPanel.Visibility='Collapsed'
+}
+$ui.SeriesList.Add_SelectionChanged({Select-SeriesWindow $ui.SeriesList.SelectedIndex})
+$ui.OpenSeries.Add_Click({
+    $dlg=[Microsoft.Win32.OpenFileDialog]::new()
+    $dlg.Filter='DS213-Serie oder Einzelaufnahmen|*.ds213series;*.ds213rec'
+    $dlg.Multiselect=$true
+    if($dlg.ShowDialog($window)){
+        try {
+            if($dlg.FileNames.Count -eq 1 -and [IO.Path]::GetExtension($dlg.FileName) -ieq '.ds213series'){
+                Present-Series (Import-Ds213Series $dlg.FileName)
+            }else{
+                if(@($dlg.FileNames | Where-Object {[IO.Path]::GetExtension($_) -ine '.ds213rec'}).Count){throw 'Wähle eine Serien-Datei oder mehrere Einzelaufnahmen.'}
+                Present-Series (New-Ds213SeriesFromFiles $dlg.FileNames)
+            }
+        }catch{$ui.Status.Text='Filmstreifen nicht geöffnet: '+$_.Exception.Message}
+    }
+})
+$script:seriesProcess=$null
+$script:seriesTarget=$null
+$seriesTimer=[Windows.Threading.DispatcherTimer]::new()
+$seriesTimer.Interval=[timespan]::FromMilliseconds(150)
+$seriesTimer.Add_Tick({
+    if(!$script:seriesProcess -or !$script:seriesProcess.HasExited){return}
+    $seriesTimer.Stop()
+    $code=$script:seriesProcess.ExitCode
+    $script:seriesProcess.Dispose()
+    $script:seriesProcess=$null
+    $ui.CollectSeries.IsEnabled=$true
+    if([IO.File]::Exists($script:seriesTarget)){
+        try {
+            Present-Series (Import-Ds213Series $script:seriesTarget)
+            if($code -eq 0){$ui.Status.Text='Aufnahmeserie gespeichert. Wähle eine Kachel zur Analyse.'}
+            else{$ui.Status.Text='Serie vorzeitig beendet. Vorhandene Blöcke bleiben gespeichert; prüfe den letzten Abruf.'}
+        }catch{$ui.Status.Text='Seriendatei nicht geöffnet: '+$_.Exception.Message}
+    }else{
+        $ui.Status.Text='Keine Serie gespeichert. Prüfe, ob das Live-Dashboard mit lokaler Schnittstelle gestartet ist und ob nicht bereits eine Serie läuft.'
+    }
+})
+$ui.CollectSeries.Add_Click({
+    if($script:seriesProcess){return}
+    $dlg=[Microsoft.Win32.SaveFileDialog]::new()
+    $dlg.Filter='DS213-Aufnahmeserie (*.ds213series)|*.ds213series'
+    $dlg.DefaultExt='.ds213series';$dlg.AddExtension=$true
+    $dlg.FileName='DS213-Serie-'+[datetime]::Now.ToString('yyyyMMdd-HHmmss')
+    if(!$dlg.ShowDialog($window)){return}
+    if([IO.File]::Exists($dlg.FileName)){$ui.Status.Text='Bitte einen neuen Dateinamen wählen. Bestehende Serien werden nicht überschrieben.';return}
+    try {
+        $script:seriesTarget=$dlg.FileName
+        $psi=[Diagnostics.ProcessStartInfo]::new()
+        $psi.FileName=(Get-Command pwsh).Source;$psi.CreateNoWindow=$true
+        foreach($arg in '-NoProfile','-File',(Join-Path $PSScriptRoot 'DS213-Collect.ps1'),'-Path',$script:seriesTarget,'-Count','10'){
+            $psi.ArgumentList.Add($arg)
+        }
+        $script:seriesProcess=[Diagnostics.Process]::Start($psi)
+        $ui.CollectSeries.IsEnabled=$false
+        $ui.Status.Text='Zehn Einzelblöcke werden nacheinander abgefragt …'
+        $seriesTimer.Start()
+    }catch{$ui.Status.Text='Serienaufnahme ließ sich nicht starten: '+$_.Exception.Message}
+})
+$window.Add_Closed({$seriesTimer.Stop();if($script:seriesProcess){$script:seriesProcess.Dispose()}})
 $ui.Plot.Add_SizeChanged({Draw})
 $ui.RefPlot.Add_SizeChanged({Draw})
 $ui.CursorA.Add_ValueChanged({Update-Reading})
 $ui.CursorB.Add_ValueChanged({Update-Reading})
 $ui.OpenFile.Add_Click({
     $dlg=[Microsoft.Win32.OpenFileDialog]::new();$dlg.Filter='DS213-Aufnahme (*.ds213rec)|*.ds213rec'
-    if($dlg.ShowDialog($window)){try{Present (Import-Ds213Recording $dlg.FileName)}catch{$ui.Status.Text='Datei nicht geöffnet: '+$_.Exception.Message}}
+    if($dlg.ShowDialog($window)){try{$file=Import-Ds213Recording $dlg.FileName;Clear-Series;Present $file}catch{$ui.Status.Text='Datei nicht geöffnet: '+$_.Exception.Message}}
 })
 $ui.OpenRef.Add_Click({
     $dlg=[Microsoft.Win32.OpenFileDialog]::new();$dlg.Filter='DS213-Aufnahme (*.ds213rec)|*.ds213rec'
@@ -166,12 +301,31 @@ $ui.ZoomOut.Add_Click({$script:first=0;$script:last=[int]$script:rec.Count-1;Upd
 $ui.Metadata.Text='Aufnahme öffnen und ohne verbundenes Gerät auswerten.'
 if($Path){Present (Import-Ds213Recording $Path)}
 elseif($Demo -or $SelfTest){Present (New-Ds213DemoRecording)}
+if($SeriesPath){
+    if($Path -or $ReferencePath){throw 'Serie und Einzeldateien separat öffnen.'}
+    Present-Series (Import-Ds213Series $SeriesPath)
+}
 if($ReferencePath){
     if(!$script:rec){throw 'Zuerst eine Hauptaufnahme angeben.'}
     Set-Reference (Import-Ds213Recording $ReferencePath)
 }
 if($SelfTest){
     $window.Show();$window.UpdateLayout()
+    if($SeriesPath){
+        if($ui.SeriesList.Items.Count -ne $script:series.Entries.Count -or $ui.SeriesPanel.Visibility -ne 'Visible'){throw 'Filmstreifen unvollständig.'}
+        for($i=0;$i -lt $script:series.Entries.Count;$i++){
+            $ui.SeriesList.SelectedIndex=$i
+            $e=$script:series.Entries[$i]
+            if($e.Status -eq 'captured'){
+                if($script:rec.Count -ne $e.Capture.Count -or $ui.Plot.Children.Count -ne 24 -or !$ui.SaveCsv.IsEnabled){throw 'Messfenster nicht einzeln auswählbar.'}
+            }else{
+                if($script:rec -or $ui.Plot.Children.Count -ne 20 -or $ui.SaveCsv.IsEnabled -or $ui.Reading.Text){throw 'Datenlücke wurde nicht sauber angezeigt.'}
+            }
+        }
+        $window.Close()
+        'DS213_FILMSTREIFEN_SELFTEST_OK'
+        return
+    }
     if($ReferencePath){
         $shouldOverlay=(Get-Ds213Comparison $script:rec (Import-Ds213Recording $ReferencePath)).CanOverlay
         if($shouldOverlay -ne [bool]$script:comparison.CanOverlay -or ($shouldOverlay -and $ui.Plot.Children.Count -ne 26) -or (!$shouldOverlay -and $ui.RefPlot.Children.Count -ne 22)){
