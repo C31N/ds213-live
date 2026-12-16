@@ -9,10 +9,12 @@ function Close-Ds213($Device) {
     if ($null -ne $Device) { $Device.Dispose() }
 }
 function Invoke-Ds213Usb {
-    param($Device,[byte]$Op,[byte]$A=0,[byte]$B=0,[byte]$C=0,[int]$AllowStatus=0)
+    param($Device,[byte]$Op,[byte]$A=0,[byte]$B=0,[byte]$C=0,[int[]]$AllowStatus=@(0))
     $reply=$Device.Exchange([byte[]](68,83,1,$Op,$A,$B,$C,0))
-    if ($reply[4] -ne 0 -and $reply[4] -ne $AllowStatus) {
-        throw "DS213: Befehl $Op abgelehnt (Code $($reply[4]))."
+    if ($reply[4] -ne 0 -and $reply[4] -notin $AllowStatus) {
+        $ex=[InvalidOperationException]::new("DS213: Befehl $Op abgelehnt (Code $($reply[4])).")
+        $ex.Data['DS213Status']=[int]$reply[4]
+        throw $ex
     }
     return ,$reply
 }
@@ -30,7 +32,7 @@ function Read-Ds213Telemetry {
     if($r[7]){$v=[BitConverter]::ToInt32($r,9)/1000000.0}
     [pscustomobject]@{Position=[int]$r[8];Vavg=$v}
 }
-function Read-Ds213Frame {
+function Read-Ds213FrameCore {
     param([Parameter(Mandatory)]$Device)
     $f=[ordered]@{
         State='Locked'; A=[byte[]]@(); B=[byte[]]@(); TimebaseIndex=$null; Running=$false
@@ -48,9 +50,9 @@ function Read-Ds213Frame {
     $n=[int]$s[9]+256*[int]$s[10]
     if($n -gt 512){throw 'Messfenster zu groß'}
     if($n -ge 16 -and $f.Running){
-        $a=Invoke-Ds213Usb $Device 3 0 ($n -band 255) ($n -shr 8) 5
+        $a=Invoke-Ds213Usb $Device 3 0 ($n -band 255) ($n -shr 8) (4,5)
         Start-Sleep -Milliseconds 125
-        $b=Invoke-Ds213Usb $Device 3 1 ($n -band 255) ($n -shr 8) 5
+        $b=Invoke-Ds213Usb $Device 3 1 ($n -band 255) ($n -shr 8) (4,5)
         Start-Sleep -Milliseconds 125
         if($a[4] -eq 0 -and $b[4] -eq 0 -and $a.Length -eq (7+$n) -and $b.Length -eq (7+$n)){
             $f.A=[byte[]]$a[7..($n+6)]; $f.B=[byte[]]$b[7..($n+6)]; $f.State='Live'
@@ -62,6 +64,19 @@ function Read-Ds213Frame {
         if($f.State -eq 'Live'){$f.VavgA=$ta.Vavg;$f.VavgB=$tb.Vavg}
     }
     [pscustomobject]$f
+}
+function Read-Ds213Frame {
+    param([Parameter(Mandatory)]$Device)
+    try { Read-Ds213FrameCore -Device $Device }
+    catch {
+        if($_.Exception.Data['DS213Status'] -ne 2){throw}
+        # Authorization may expire between INFO and a later frame command.
+        [pscustomobject]@{
+            State='Locked';A=[byte[]]@();B=[byte[]]@();TimebaseIndex=$null;Running=$false
+            InputA=$null;InputB=$null;PositionA=$null;PositionB=$null;VavgA=$null;VavgB=$null
+            SupportsTelemetry=($Device.Revision -eq 0x23);SupportsInput=($Device.Revision -in 0x22,0x23)
+        }
+    }
 }
 function Set-Ds213Control {
     param([Parameter(Mandatory)]$Device,[ValidateSet('Run','Hold','Timebase','Input','Position')][string]$Kind,[hashtable]$Arguments=@{})

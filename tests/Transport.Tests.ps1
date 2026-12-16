@@ -9,6 +9,8 @@ class FakeDs213 {
  [byte[]]$Couplings=@(2,1)
  [byte[]]$Positions=@(95,102)
  [int]$Writes=0
+ [bool]$ExpireDuringRead=$false
+ [bool]$CaptureBusy=$false
  [byte[]] Exchange([byte[]]$r){
    [byte]$op=$r[3]; [byte]$ch=$r[4]; [byte[]]$payload=@()
    if($op -eq 1){$payload=@([byte]$this.Armed,2)}
@@ -16,7 +18,7 @@ class FakeDs213 {
    else{
      switch($op){
        2 {$payload=@([byte]$this.Running,$this.Timebase,16,0)}
-       3 {$payload=[byte[]](1..16);if($ch){$payload=[byte[]](17..32)}}
+       3 {if($this.ExpireDuringRead){$this.Armed=$false;return [byte[]](68,83,1,$op,2,0,0)};if($this.CaptureBusy){return [byte[]](68,83,1,$op,4,0,0)};$payload=[byte[]](1..16);if($ch){$payload=[byte[]](17..32)}}
        4 {$this.Running=$true;$this.Writes++}
        5 {$this.Running=$false;$this.Writes++}
        9 {$this.Timebase=$ch;$this.Writes++}
@@ -46,4 +48,11 @@ Set-Ds213Control $d Hold
 $f=Read-Ds213Frame $d
 if($f.State -ne 'Ready' -or $f.Running -or $f.A.Length -or $null -ne $f.VavgA){throw 'Hold exposed stale frame'}
 Set-Ds213Control $d Run
+$d.CaptureBusy=$true
+$f=Read-Ds213Frame $d
+if($f.State -ne 'Ready' -or $f.A.Length -or $f.B.Length -or $null -ne $f.VavgA){throw 'Busy exposed old data'}
+$d.CaptureBusy=$false
+$d.ExpireDuringRead=$true
+$f=Read-Ds213Frame $d
+if($f.State -ne 'Locked' -or $f.A.Length -or $f.B.Length -or $null -ne $f.VavgA){throw 'Mid-frame expiry exposed old data'}
 'TRANSPORT_TEST_OK'

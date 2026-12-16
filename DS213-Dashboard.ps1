@@ -135,7 +135,7 @@ function Present-Frame($f){
     $first=$script:current -notin 'Live','Ready'
     $script:frame=$f
     $state=[string]$f.State
-    if($state -notin 'Locked','Live','Ready','NoDevice','Error'){ $state='Error' }
+    if($state -notin 'Locked','Live','Ready','NoDevice','Error','Stale'){ $state='Error' }
     $hasA=$f.A.Count -in 16..512
     $hasB=$f.B.Count -in 16..512
     if($state -eq 'Live' -and ($hasA -or $hasB)){
@@ -186,6 +186,11 @@ function Present-Frame($f){
             $ui.Badge.Foreground=$brushDim
             $ui.FrameStamp.Text='Keine neuen Kurvendaten'
             $ui.Footer.Text=if($isDemo){'Simulation · keine USB-Verbindung und keine Messung.'}else{'Freigegeben am Gerät. Warte auf einen neuen Messblock.'}
+        }
+        Stale {
+            $ui.Badge.Text='USB ANTWORT AUSSTEHEND'+$suffix
+            $ui.Badge.Foreground=$brushOrange; $ui.FrameStamp.Text='Nicht live'
+            $ui.Footer.Text='Keine frische Antwort. Die letzte Kurve bleibt als Verlauf sichtbar.'
         }
         default {
             $ui.Badge.Text=$(if($state -eq 'NoDevice'){'KEIN GERÄT'}else{'USB UNTERBROCHEN'})+$suffix
@@ -248,10 +253,11 @@ function Start-Worker([string]$path=(Join-Path $PSScriptRoot 'DS213-Transport.ps
     $script:worker=[PowerShell]::Create()
     $script:worker.Runspace=$script:workerRunspace
     $null=$script:worker.AddScript({
-        param($Transport)
+        param($Transport,$WorkerLogic)
         . $Transport
+        . $WorkerLogic
         $script:device=$null
-    }).AddArgument($path).Invoke()
+    }).AddArgument($path).AddArgument((Join-Path $PSScriptRoot 'DS213-UiWorker.ps1')).Invoke()
     if($script:worker.HadErrors){throw 'USB-Transport konnte nicht geladen werden.'}
     $script:worker.Commands.Clear()
 }
@@ -280,7 +286,13 @@ function Storage-Tick {
         Finish-LocalRequest $local ([pscustomobject]@{Frame=$f;CommandOk=$true}) $true
         return
     }
-    if($script:job -and -not $script:job.IsCompleted){return}
+    if($script:job -and -not $script:job.IsCompleted){
+        if($script:cycleAge.ElapsedMilliseconds -gt 1400 -and $script:current -ne 'Stale'){
+            $script:pending=$null
+            Present-Frame ([pscustomobject]@{State='Stale'})
+        }
+        return
+    }
     if($script:job){
         try {
             $items=@($script:worker.EndInvoke($script:job))
@@ -288,6 +300,7 @@ function Storage-Tick {
             $o=$items[0]
             if($o.CommandMessage){$script:message=$o.CommandMessage}
             Present-Frame $o.Frame
+            if($o.Frame.State -notin 'Live','Ready'){ $script:pending=$null }
             Finish-LocalRequest $script:activeLocal $o
         } catch {
             $script:message='USB antwortet nicht.'
@@ -309,39 +322,18 @@ function Storage-Tick {
     # A user action is sent at most once; never replayed on reconnection.
     $null=$script:worker.AddScript({
         param($Requested,$LocalRequest)
-        $ErrorActionPreference='Stop'
-        $msg=''
-        $ok=$true
-        if($LocalRequest -and $Requested.Kind -ne 'Frame' -and (!$LocalRequest.Active -or $null -eq $script:device)){
-            return [pscustomobject]@{Frame=[pscustomobject]@{State='NoDevice'};CommandOk=$false;CommandMessage='Keine aktive USB-Verbindung für den Befehl.'}
-        }
-        if($null -eq $script:device){
-            try {$script:device=Open-Ds213}
-            catch {return [pscustomobject]@{Frame=[pscustomobject]@{State='NoDevice'};CommandMessage=''}}
-            if($null -eq $script:device){return [pscustomobject]@{Frame=[pscustomobject]@{State='NoDevice'};CommandMessage=''}}
-        }
-        try {
-            if($Requested -and $Requested.Kind -ne 'Frame'){
-                if($LocalRequest -and !$LocalRequest.Active){$ok=$false;$msg='Befehl abgelaufen.'}
-                else{
-                    try { $null=Set-Ds213Control -Device $script:device -Kind $Requested.Kind -Arguments $Requested.Arguments; $msg='Einstellung bestätigt.' }
-                    catch { $ok=$false; $msg='Einstellung nicht bestätigt. Bitte Gerätestatus prüfen.' }
-                }
-            }
-            $f=Read-Ds213Frame -Device $script:device
-            [pscustomobject]@{Frame=$f;CommandMessage=$msg;CommandOk=$ok}
-        } catch {
-            try {$null=Close-Ds213 -Device $script:device} catch {}
-            $script:device=$null
-            [pscustomobject]@{Frame=[pscustomobject]@{State='Error'};CommandMessage='USB-Verbindung wird neu geprüft.'}
-        }
+        Invoke-Ds213UiCycle ([ref]$script:device) $Requested $LocalRequest
     }).AddArgument($c).AddArgument($(if($script:activeLocal){$script:activeLocal.Request}else{$null}))
+    $script:cycleAge=[Diagnostics.Stopwatch]::StartNew()
     $script:job=$script:worker.BeginInvoke()
 }
 if($SelfTest){
     $window.Content.Measure([Windows.Size]::new(1080,710));$window.Content.Arrange([Windows.Rect]::new(0,0,1080,710));$window.Content.UpdateLayout()
     Storage-Tick
     if($ui.Badge.Text -notmatch 'LIVE.*DEMO' -or $ui.ValueA.Text -notmatch '353' -or $ui.Plot.Children.Count -ne 22){throw "Erster Frame nicht vollständig: $($ui.Badge.Text), $($ui.ValueA.Text), $($ui.Plot.Children.Count)"}
+    Present-Frame ([pscustomobject]@{State='Stale'})
+    if($script:curvesFresh -or $ui.RunBtn.IsEnabled -or $ui.InputBtn.IsEnabled -or $ui.FrameStamp.Text -notmatch 'nicht live'){throw 'Stale USB state displayed as live or controllable'}
+    Storage-Tick
     if($DemoScreenshot){
         $window.Content.UpdateLayout()
         $null=$window.Dispatcher.Invoke([Windows.Threading.DispatcherPriority]::Render,[action]{})
@@ -370,7 +362,7 @@ if($SelfTest){
         Start-Worker $tmp
         $result=$script:worker.AddScript({
             $d=Open-Ds213
-            try {Read-Ds213Frame -Device $d} finally {Close-Ds213 -Device $d}
+            try {(Invoke-Ds213UiCycle ([ref]$d) $null $null).Frame} finally {Close-Ds213 -Device $d}
         }).Invoke()
         if($script:worker.HadErrors -or $result.Count -ne 1 -or $result[0].State -ne 'Ready' -or -not $result[0].Open){throw ('Runspace/Transportschnittstelle fehlerhaft: ' + ($result | ConvertTo-Json -Compress) + ($script:worker.Streams.Error | Out-String))}
     } finally {

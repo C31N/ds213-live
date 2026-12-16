@@ -47,12 +47,13 @@ Das erste Beispiel liest Status und verfügbare Daten als JSON. Das zweite stell
 - Bereichsindex bei ×1: 0–9 entsprechen 10 mV, 20 mV, 50 mV, 100 mV, 200 mV, 500 mV, 1 V, 2 V, 5 V und 10 V pro Division.
 - Kopplung: 1 = DC ×1, 2 = AC ×1, 3 = DC ×10, 4 = AC ×10. Beim Wechsel der Tastkopfeinstellung muss der physische Schalter am Tastkopf zum ausgewählten Faktor passen. Nur nach eigener Prüfung `-ProbeSwitchMatches` angeben.
 - Kurvenposition: 5–195, nur für unterstützte Firmware und während der Abtastung.
-- JSON mit `State=Locked` enthält keine Messdaten. Nicht unterstützte oder ungültige Vavg-Werte sind `null`. Der USB-Treiber quittiert nur unterstützte Befehle; Erfolg ist kein Kalibriernachweis.
+- JSON mit `State=Locked` enthält keine Messdaten. Nicht unterstützte oder ungültige Vavg-Werte sind `null`. Bei USB-Ausfall oder einer verspäteten Antwort bleibt die letzte Kurve als Verlauf gekennzeichnet. Einstellungen gehen beim Wiederverbinden nicht erneut ans Gerät. Der USB-Treiber quittiert nur unterstützte Befehle; Erfolg ist kein Kalibriernachweis.
 
 ## Tests
 
 ```powershell
 pwsh -NoProfile -File .\tests\Transport.Tests.ps1
+pwsh -NoProfile -File .\tests\Worker.Tests.ps1
 pwsh -STA -NoProfile -File .\DS213-Dashboard.ps1 -SelfTest
 ```
 
