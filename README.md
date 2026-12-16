@@ -5,7 +5,7 @@ Lokale Windows-Oberfläche und PowerShell-Schnittstelle für das Miniware DS213.
 
 ## Oberfläche starten
 
-Voraussetzung ist Windows mit PowerShell 7 (64 Bit) und WPF. Zum Ausprobieren ohne Gerät im Projektordner:
+Voraussetzung ist Windows mit PowerShell 7 (64 Bit) und WPF. Doppelklick auf `DS213-Live.cmd` startet die lokale Hardwareansicht. Die Schalter `--demo` und `--local` starten die Simulation bzw. die Hardwareansicht mit lokaler Schnittstelle. Ohne Gerät im Projektordner:
 
 ```powershell
 pwsh -STA -NoProfile -File .\DS213-Dashboard.ps1 -Demo
