@@ -13,6 +13,8 @@ pwsh -STA -NoProfile -File .\DS213-Dashboard.ps1 -Demo
 
 ![Demo des Windows-Dashboards mit zwei synthetischen Kurven](docs/dashboard-demo.png)
 
+Wenn PowerShell 7 oder die Dashboard-Datei fehlt, bleibt der interaktive Start mit einer Fehlermeldung stehen. Auch ein Programmabbruch in der Demo oder lokalen Hardwareansicht zeigt den Fehlercode und wartet auf eine Taste. `--self-test` ist für automatisierte Prüfungen gedacht und wartet nicht auf eine Taste.
+
 Die Demo verwendet ausdrücklich gekennzeichnete künstliche Daten. Für Hardware `-Demo` weglassen. Die Anwendung benötigt ein **kompatibles USB-Laborprofil**. Die gewöhnliche Hersteller-Firmware unterstützt diesen Modus nicht. Dieses Repository veröffentlicht weder Firmware-Binärdateien noch einen Ersatz für die Hersteller-Firmware.
 
 Das Dashboard zeigt A/B-Kurven, Start/Stopp, Zeitbasis sowie Kanalbereich und AC/DC-Kopplung. Wenn die Firmware die Funktionen anbietet, zeigt es auch Vavg separat an und kann die vertikale Kurvenposition setzen. Die Kurven selbst sind **ADC-Rohwerte**. Beim schnellen Laborprofil liefert das Gerät beide Kanäle gemeinsam aus demselben Messfenster. Je Kanal werden höchstens 240 gleichmäßig ausgewählte Punkte übertragen; die Rohdatenkurve ist deshalb kein verlustfreier Datenstrom. Ältere Laborprofile übertragen die Kanäle nacheinander.
@@ -130,3 +132,7 @@ pwsh -STA -NoProfile -File .\DS213-Dashboard.ps1 -SelfTest
 Die Software ist experimentell. Angezeigte Spannungen nicht für sicherheitsrelevante Messungen verwenden. Keine Netzspannung oder unbekannt geerdeten Schaltungen anschließen.
 
 Keine gerätespezifischen Kalibrierdateien, Seriennummern, Lizenzdaten, privaten Firmware-Dateien oder Messmitschnitte in Issues und Pull Requests hochladen.
+
+### USB-Vorcheck ohne Gerätezugriff
+
+`DS213-Live.cmd --usb-check` zählt ausschließlich vorhandene Windows-Schnittstellen des bekannten Laborprofils und öffnet kein USB-Gerät. NOT_PRESENT bedeutet, dass kein passender Interface-Eintrag vorhanden ist; INTERFACE_PRESENT_NOT_HANDSHAKEN bestätigt nur die Windows-Erkennung, nicht die Kommunikation oder eine Messung. MULTIPLE_INTERFACES bedeutet, dass keine eindeutige Auswahl möglich ist. Original-Firmware bleibt damit nicht als Live-Gerät nachgewiesen.

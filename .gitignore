@@ -29,3 +29,6 @@
 
 !/DS213-Logic.ps1
 !/DS213-Decode.ps1
+
+!/.gitattributes
+!/DS213-USB-Vorcheck.ps1
