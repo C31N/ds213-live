@@ -1,0 +1,197 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.IO;
+
+namespace Ds213.Protocol {
+ public sealed class SignalEvent {
+  public string Protocol {get;set;}
+  public string Channel {get;set;}
+  public string Status {get;set;}
+  public bool Valid {get;set;}
+  public int Start {get;set;}
+  public int EndExclusive {get;set;}
+  public double SamplesPerBit {get;set;}
+  public double? TimeSeconds {get;set;}
+  public double? DurationSeconds {get;set;}
+  public string DataHex {get;set;}
+  public int? Value {get;set;}
+  public bool? ParityOk {get;set;}
+  public int? Identifier {get;set;}
+  public string IdentifierHex {get;set;}
+  public bool? Extended {get;set;}
+  public bool? Remote {get;set;}
+  public int? Dlc {get;set;}
+  public int? CrcReceived {get;set;}
+  public int? CrcCalculated {get;set;}
+  public bool? CrcOk {get;set;}
+  public bool? Ack {get;set;}
+  public int? StuffBits {get;set;}
+ }
+ public sealed class LogicCapture {
+  public byte[] C {get;set;}
+  public byte[] D {get;set;}
+  public int Count {get{return C.Length;}}
+ }
+ public static class Decoder {
+  public static LogicCapture ImportCsv(string path){
+   var info=new FileInfo(path);
+   if(!info.Exists||info.Length>64L*1024*1024)throw new ArgumentException("CSV fehlt oder ist größer als 64 MiB.");
+   var c=new List<byte>();var d=new List<byte>();
+   using(var reader=new StreamReader(info.FullName)){
+    string header=reader.ReadLine();bool mixed=header=="sample_index,a_adc_count,b_adc_count,c_logic,d_logic";
+    if(!mixed && header!="sample_index,c_logic,d_logic")throw new ArgumentException("CSV-Kopf: sample_index,c_logic,d_logic (oder DS213-Mischformat).");
+    string line;int row=0;
+    while((line=reader.ReadLine())!=null){
+     if(++row>2000000)throw new ArgumentException("CSV enthält mehr als zwei Millionen Samples.");
+     string[] f=line.Split(',');int index,ac,bc;int pos=mixed?3:1;
+     if(f.Length!=(mixed?5:3)||!int.TryParse(f[0],NumberStyles.None,CultureInfo.InvariantCulture,out index)||index!=row-1
+         ||(f[pos]!="0"&&f[pos]!="1")||(f[pos+1]!="0"&&f[pos+1]!="1")
+         ||(mixed&&(!int.TryParse(f[1],NumberStyles.None,CultureInfo.InvariantCulture,out ac)||ac<0||ac>255||!int.TryParse(f[2],NumberStyles.None,CultureInfo.InvariantCulture,out bc)||bc<0||bc>255)))
+      throw new ArgumentException("CSV-Lücke, ungültiger Index oder Pegel an Datenzeile "+row+". Keine Fenster zusammenfügen.");
+     c.Add((byte)(f[pos][0]-'0'));d.Add((byte)(f[pos+1][0]-'0'));
+    }
+   }
+   if(c.Count<2)throw new ArgumentException("CSV enthält zu wenige Samples.");
+   return new LogicCapture{C=c.ToArray(),D=d.ToArray()};
+  }
+  static void Validate(byte[] bits,double spb,double sampleRate,double minimum) {
+   if(bits==null || bits.Length<2 || bits.Length>2000000 || bits.Any(x=>x>1)) throw new ArgumentException("Ungültige Logikspur (2 bis 2.000.000 Samples, nur 0/1).");
+   if(double.IsNaN(spb)||double.IsInfinity(spb)||spb<minimum||spb>512) throw new ArgumentException("Samples/Bit außerhalb des unterstützten Bereichs.");
+   if(double.IsNaN(sampleRate)||double.IsInfinity(sampleRate)||sampleRate<0) throw new ArgumentException("Abtastrate ungültig.");
+  }
+  static int Level(byte[] b,int at,bool invert){return b[at]^(invert?1:0);}
+  static SignalEvent Event(string p,string ch,string status,int start,int end,double spb,double fs) {
+   return new SignalEvent{Protocol=p,Channel=ch,Status=status,Start=start,EndExclusive=end,SamplesPerBit=spb,
+    TimeSeconds=fs>0?(double?)start/fs:null,DurationSeconds=fs>0?(double?)(end-start)/fs:null};
+  }
+  public static SignalEvent[] Uart(byte[] bits,double spb,int dataBits,string parity,int stopBits,bool invert,string channel,double sampleRate) {
+   Validate(bits,spb,sampleRate,8);
+   if(dataBits<5||dataBits>9||stopBits<1||stopBits>2||!(parity=="None"||parity=="Even"||parity=="Odd")) throw new ArgumentException("UART-Format ungültig.");
+   var events=new List<SignalEvent>();
+   int parityBits=parity=="None"?0:1, span=1+dataBits+parityBits+stopBits;
+   int idle=Level(bits,0,invert)==1?1:0;
+   for(int i=1;i<bits.Length;i++){
+    int x=Level(bits,i,invert);
+    if(x==1){idle++;continue;}
+    bool falling=Level(bits,i-1,invert)==1;
+    int prior=idle; idle=0;
+    if(!falling||prior<Math.Max(2,(int)Math.Floor(.75*spb)))continue;
+    int end=(int)Math.Ceiling(i+span*spb);
+    if(end>bits.Length){events.Add(Event("UART",channel,"Partial",i,bits.Length,spb,sampleRate));break;}
+    if(Level(bits,i+(int)Math.Floor(.5*spb),invert)!=0)continue; // short noise pulse
+    int value=0,ones=0;
+    for(int k=0;k<dataBits;k++){int b=Level(bits,i+(int)Math.Floor((k+1.5)*spb),invert);value|=b<<k;ones+=b;}
+    bool? parityOk=null;
+    if(parityBits==1){
+     int actual=Level(bits,i+(int)Math.Floor((1.5+dataBits)*spb),invert);
+     parityOk=((ones+actual)&1)==(parity=="Odd"?1:0);
+    }
+    bool framing=true;
+    for(int k=0;k<stopBits;k++)if(Level(bits,i+(int)Math.Floor((1.5+dataBits+parityBits+k)*spb),invert)!=1)framing=false;
+    string status=!framing?"FramingError":parityOk==false?"ParityError":"Frame";
+    var e=Event("UART",channel,status,i,end,spb,sampleRate);e.ParityOk=parityOk;e.Valid=framing&&parityOk!=false;
+    if(e.Valid){e.Value=value;e.DataHex=value.ToString(dataBits==9?"X3":"X2",CultureInfo.InvariantCulture);}
+    events.Add(e);
+    // A malformed frame cannot establish the phase of a following byte.
+    if(!framing)break;
+    i=i+(int)Math.Floor((span-.5)*spb);
+    idle=0;
+    for(int k=i;k>=0 && Level(bits,k,invert)==1;k--)idle++; // observed stop/idle samples
+   }
+   return events.ToArray();
+  }
+  sealed class CanProblem:Exception {public string State;public CanProblem(string s){State=s;}}
+  sealed class Reader {
+   readonly byte[] b;readonly double spb;readonly bool invert;
+   double boundary;int rawCount,last=-1,run=0;
+   public int StuffCount {get;private set;}
+   public int End {get{return Math.Min(b.Length,(int)Math.Ceiling(boundary));}}
+   public readonly List<int> InputBits=new List<int>();
+   public Reader(byte[] bits,int start,double samples,bool inv){b=bits;boundary=start;spb=samples;invert=inv;}
+   int Raw(){
+    // Small falling-edge correction around the nominal boundary only; CRC confirms a decoded frame.
+    if(rawCount>0){
+     int centre=(int)Math.Round(boundary),tol=(int)Math.Floor(spb*.20);
+     int nearest=-1;double distance=double.MaxValue;
+     for(int k=Math.Max(1,centre-tol);k<=Math.Min(b.Length-1,centre+tol);k++){
+      if(Level(b,k-1,invert)==1&&Level(b,k,invert)==0 && Math.Abs(k-boundary)<distance){
+       nearest=k;distance=Math.Abs(k-boundary);
+      }
+     }
+     if(nearest>=0 && distance<=spb*.20)boundary=nearest;
+    }
+    if(boundary+spb>b.Length+.0000001)throw new CanProblem("Partial");
+    int at=(int)Math.Floor(boundary+spb*.70);
+    if(at<0||at>=b.Length)throw new CanProblem("Partial");
+    int v=Level(b,at,invert);boundary+=spb;rawCount++;
+    return v;
+   }
+   void Observe(int x){if(x==last)run++;else{last=x;run=1;}}
+   void RemoveStuff(){
+    if(run==5){
+     int x=Raw();if(x==last)throw new CanProblem("StuffError");
+     Observe(x);StuffCount++;
+    }
+   }
+   public int Stuffed(bool crcInput){
+    RemoveStuff();int x=Raw();Observe(x);if(crcInput)InputBits.Add(x);return x;
+   }
+   public int Field(int n,bool crcInput=true){int v=0;for(int i=0;i<n;i++)v=(v<<1)|Stuffed(crcInput);return v;}
+   public void FinishStuffing(){RemoveStuff();}
+   public int Plain(){return Raw();}
+  }
+  // Bosch CAN 2.0 CRC-15: x^15+x^14+x^10+x^8+x^7+x^4+x^3+1.
+  static int Crc15(IEnumerable<int> bits){int crc=0;foreach(int b in bits){int top=((crc>>14)&1)^b;crc=(crc<<1)&0x7fff;if(top!=0)crc^=0x4599;}return crc;}
+  public static SignalEvent[] Can(byte[] bits,double spb,bool invert,string channel,double sampleRate) {
+   Validate(bits,spb,sampleRate,4);
+   var output=new List<SignalEvent>();int idle=Level(bits,0,invert)==1?1:0; bool initialIdle=idle==1;
+   for(int i=1;i<bits.Length;i++){
+    int v=Level(bits,i,invert);
+    if(v==1){idle++;continue;}
+    int prior=idle;idle=0;
+    bool initial=initialIdle;initialIdle=false;
+    if(Level(bits,i-1,invert)!=1||prior<Math.Ceiling((initial?3:10)*spb))continue;
+    var rr=new Reader(bits,i,spb,invert);
+    SignalEvent e=Event("CAN",channel,"Partial",i,i,spb,sampleRate);
+    try{
+     if(rr.Stuffed(true)!=0)throw new CanProblem("FormError");
+     int id=rr.Field(11);int rtrOrSrr=rr.Field(1);int ide=rr.Field(1);
+     bool extended=ide==1; int rtr;
+     if(extended){
+      if(rtrOrSrr!=1)throw new CanProblem("FormError");
+      id=(id<<18)|rr.Field(18);rtr=rr.Field(1);
+      if(rr.Field(1)!=0)throw new CanProblem("UnsupportedFdOrReserved");
+      if(rr.Field(1)!=0)throw new CanProblem("FormError");
+     }else{
+      rtr=rtrOrSrr;if(rr.Field(1)!=0)throw new CanProblem("UnsupportedFdOrReserved");
+     }
+     e.Identifier=id;e.IdentifierHex=id.ToString(extended?"X8":"X3",CultureInfo.InvariantCulture);
+     e.Extended=extended;e.Remote=rtr==1;
+     int dlc=rr.Field(4);e.Dlc=dlc;if(dlc>8)throw new CanProblem("UnsupportedDlc");
+     var bytes=new List<int>();if(rtr==0)for(int k=0;k<dlc;k++)bytes.Add(rr.Field(8));
+     int calc=Crc15(rr.InputBits);int rx=rr.Field(15,false);
+     e.CrcCalculated=calc;e.CrcReceived=rx;e.CrcOk=calc==rx;
+     rr.FinishStuffing();e.StuffBits=rr.StuffCount;
+     if(rr.Plain()!=1)throw new CanProblem("FormError");
+     e.Ack=rr.Plain()==0;if(rr.Plain()!=1)throw new CanProblem("FormError");
+     for(int k=0;k<7;k++)if(rr.Plain()!=1)throw new CanProblem("FormError");
+     e.Status=calc!=rx?"CrcError":e.Ack==true?"Frame":"NoAck";
+     e.Valid=calc==rx&&e.Ack==true;
+     // Only a CRC-correct complete frame exposes its payload; NoAck remains visibly unconfirmed.
+     if(calc==rx)e.DataHex=string.Join(" ",bytes.Select(x=>x.ToString("X2",CultureInfo.InvariantCulture)));
+    }catch(CanProblem ex){e.Status=ex.State;e.Valid=false;e.DataHex=null;}
+    e.EndExclusive=rr.End;e.StuffBits=rr.StuffCount;
+    if(sampleRate>0)e.DurationSeconds=(double)(e.EndExclusive-e.Start)/sampleRate;
+    output.Add(e); if(e.Status=="Partial")break;
+    // Resume before the recessive EOF+intermission to establish a genuine idle run.
+    if(e.Status=="Frame"||e.Status=="NoAck"||e.Status=="CrcError"){
+     i=Math.Max(i,e.EndExclusive-(int)Math.Ceiling(8*spb)-1);
+     idle=0;
+    }else{i=Math.Max(i,rr.End-1);idle=0;}
+   }
+   return output.ToArray();
+  }
+ }
+}

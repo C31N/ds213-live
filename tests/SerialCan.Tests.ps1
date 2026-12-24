@@ -1,0 +1,111 @@
+$ErrorActionPreference='Stop'
+. (Join-Path $PSScriptRoot '../DS213-Protocol.ps1')
+function Assert($condition,[string]$message){if(!$condition){throw $message}}
+function Samples([int[]]$symbols,[double]$step,[switch]$Invert){
+ [byte[]]@(for($i=0;$i -lt [Math]::Floor($symbols.Count*$step);$i++){[byte]($symbols[[int][Math]::Floor($i/$step)] -bxor [int][bool]$Invert)})
+}
+function Uart([int[]]$values,[int]$width=8,[string]$parity='None',[int]$stop=1,[switch]$BadParity,[switch]$BadStop){
+ $bits=[Collections.Generic.List[int]]::new();$bits.Add(1);$bits.Add(1)
+ foreach($v in $values){
+  $bits.Add(0);$ones=0
+  for($k=0;$k -lt $width;$k++){$x=($v -shr $k) -band 1;$bits.Add($x);$ones+=$x}
+  if($parity -ne 'None'){$x=($ones -band 1) -bxor [int]($parity -eq 'Odd');$bits.Add($x -bxor [int][bool]$BadParity)}
+  for($k=0;$k -lt $stop;$k++){$bits.Add([int](!$BadStop))}
+ }
+ $bits.Add(1);return $bits.ToArray()
+}
+foreach($spb in 10.78,11,11.22){
+ $x=Samples (Uart @(77,147,0,255)) $spb
+ $events=@(Read-Ds213Uart $x 11)
+ Assert (($events.Value -join ',') -eq '77,147,0,255') "UART fractional clock $spb"
+ Assert (@($events|Where-Object {!$_.Valid}).Count -eq 0) 'UART valid frames'
+}
+$x=Samples (Uart @(0x12,0x55) 7 Even 2) 12 -Invert
+$e=@(Read-Ds213Uart $x 12 -DataBits 7 -Parity Even -StopBits 2 -Invert -Channel D -SampleRateHz 120000)
+Assert (($e.Value -join ',') -eq '18,85' -and $e[0].ParityOk -and $e[0].TimeSeconds -gt 0 -and $e[0].Channel -eq 'D') 'UART 7E2/inverted/timing'
+$x=Samples (Uart @(0x1A5) 9 Odd 1) 8
+$e=@(Read-Ds213Uart $x 8 -DataBits 9 -Parity Odd);Assert ($e[0].Value -eq 0x1A5 -and $e[0].DataHex -eq '1A5') 'UART 9 bits'
+$x=Samples (Uart @(0x15) 8 Even 1 -BadParity) 8
+$e=@(Read-Ds213Uart $x 8 -Parity Even);Assert ($e[0].Status -eq 'ParityError' -and !$e[0].Valid -and $null -eq $e[0].Value) 'UART parity rejection'
+$x=Samples (Uart @(0x15) 8 None 1 -BadStop) 8
+Assert ((Read-Ds213Uart $x 8).Status -eq 'FramingError') 'UART framing rejection'
+$x=Samples (Uart @(0x15)) 8;Assert ((Read-Ds213Uart $x[0..45] 8).Status -eq 'Partial') 'UART partial rejection'
+'DS213_UART_EXTENDED_FORMATS_OK'
+function Bits([int]$value,[int]$width){
+ for($k=$width-1;$k -ge 0;$k--){($value -shr $k) -band 1}
+}
+# Independent long polynomial division, not a copy of the decoder register.
+function CRC([int[]]$src){
+ [int[]]$v=@($src)+[int[]]::new(15)
+ [int[]]$pol=@(Bits 0xC599 16)
+ for($i=0;$i -lt $src.Count;$i++){if($v[$i]){for($k=0;$k -lt 16;$k++){$v[$i+$k]=$v[$i+$k] -bxor $pol[$k]}}}
+ $ret=0;for($i=$src.Count;$i -lt $v.Count;$i++){$ret=($ret -shl 1) -bor $v[$i]}
+ return $ret
+}
+function WireCan([int]$id,[int[]]$data,[switch]$Extended,[switch]$Remote,[switch]$NoAck,[switch]$BadCrc,[switch]$BadStuff,[switch]$BadEof,[switch]$Fd,[int]$Dlc=-1){
+ if($Dlc -lt 0){$Dlc=$data.Count}
+ $body=@(0)
+ if($Extended){$body+=@(Bits ($id -shr 18) 11)+@(1,1)+@(Bits ($id -band 0x3ffff) 18)+@([int][bool]$Remote,[int][bool]$Fd,0)}
+ else{$body+=@(Bits $id 11)+@([int][bool]$Remote,0,[int][bool]$Fd)}
+ $body+=@(Bits $Dlc 4)
+ if(!$Remote){foreach($v in $data){$body+=@(Bits $v 8)}}
+ $crc=CRC $body;if($BadCrc){$crc=$crc -bxor 1}
+ $body+=@(Bits $crc 15)
+ $wire=[Collections.Generic.List[int]]::new();$last=-1;$run=0;$stuffed=0
+ foreach($x in $body){
+  $wire.Add($x);if($x -eq $last){$run++}else{$run=1;$last=$x}
+  if($run -eq 5){$bit=1-$x;if($BadStuff -and $stuffed -eq 0){$bit=$x};$wire.Add($bit);$last=$bit;$run=1;$stuffed++}
+ }
+ $wire.Add(1);$wire.Add([int][bool]$NoAck);$wire.Add(1)
+ for($i=0;$i -lt 7;$i++){$wire.Add($(if($BadEof -and $i -eq 5){0}else{1}))}
+ for($i=0;$i -lt 3;$i++){$wire.Add(1)}
+ return $wire.ToArray()
+}
+function Wrap([int[]]$bits){ @(1,1,1,1,1,1,1,1,1,1,1,1)+$bits+@(1,1,1,1) }
+$x=Samples (Wrap (WireCan 0x123 @(0x12,0x34,0xFF,0x00))) 8
+$e=@(Read-Ds213Can $x 8 -SampleRateHz 4000000)
+Assert ($e.Count -eq 1 -and $e[0].Valid -and $e[0].Identifier -eq 0x123 -and $e[0].DataHex -eq '12 34 FF 00' -and $e[0].CrcOk -and $e[0].Ack -and $e[0].TimeSeconds -gt 0) 'CAN standard frame, payload, CRC, ACK/time'
+$x=Samples (Wrap (WireCan 0x1ABCDEEF @(0,255,1,2,3,4,5,6) -Extended)) 6 -Invert
+$e=@(Read-Ds213Can $x 6 -Invert -Channel D)
+Assert ($e.Count -eq 1 -and $e[0].Valid -and $e[0].Extended -and $e[0].Identifier -eq 0x1ABCDEEF -and $e[0].Dlc -eq 8 -and $e[0].DataHex -eq '00 FF 01 02 03 04 05 06') 'CAN extended eight-byte inverted'
+$x=Samples (Wrap (WireCan 0x45 @() -Remote -Dlc 4)) 5
+$e=@(Read-Ds213Can $x 5);Assert ($e.Count -eq 1 -and $e[0].Valid -and $e[0].Remote -and $e[0].Dlc -eq 4 -and $e[0].DataHex -eq '') 'CAN remote'
+$x=Samples (Wrap (WireCan 0x000 @() -NoAck)) 8
+$e=@(Read-Ds213Can $x 8);Assert ($e[0].Status -eq 'NoAck' -and !$e[0].Valid -and $e[0].CrcOk) 'CAN missing ACK'
+$x=Samples (Wrap (WireCan 0x100 @(1,2) -BadCrc)) 8
+$e=@(Read-Ds213Can $x 8);Assert ($e[0].Status -eq 'CrcError' -and !$e[0].Valid -and $null -eq $e[0].DataHex) 'CAN bad CRC'
+$x=Samples (Wrap (WireCan 0x000 @(0,0) -BadStuff)) 8
+$e=@(Read-Ds213Can $x 8);Assert ($e[0].Status -eq 'StuffError' -and !$e[0].Valid) 'CAN bit stuffing error'
+$x=Samples (Wrap (WireCan 0x200 @(1) -BadEof)) 8
+$e=@(Read-Ds213Can $x 8);Assert ($e[0].Status -eq 'FormError' -and !$e[0].Valid) 'CAN form error'
+$x=Samples (Wrap (WireCan 0x200 @(1) -Fd)) 8
+$e=@(Read-Ds213Can $x 8);Assert ($e[0].Status -eq 'UnsupportedFdOrReserved') 'CAN FD not reported as classical'
+$x=Samples (Wrap (WireCan 0x200 @() -Dlc 9)) 8
+$e=@(Read-Ds213Can $x 8);Assert ($e[0].Status -eq 'UnsupportedDlc') 'CAN DLC unsupported'
+$x=Samples (Wrap (WireCan 0x200 @(1,2))) 8
+$e=@(Read-Ds213Can $x[0..130] 8);Assert ($e[0].Status -eq 'Partial' -and !$e[0].Valid) 'CAN partial frame'
+$x=Samples (Wrap ((WireCan 0x201 @(1))+(WireCan 0x202 @(2)))) 4
+$e=@(Read-Ds213Can $x 4);Assert ($e.Count -eq 2 -and ($e.Identifier -join ',') -eq '513,514' -and @($e|Where-Object {!$_.Valid}).Count -eq 0) 'CAN adjacent frames and minimum sample ratio'
+try{Read-Ds213Can ([byte[]](0,1,2)) 4|Out-Null;throw 'invalid input accepted'}catch{Assert ($_.Exception.Message -notmatch 'invalid input accepted') 'invalid logic validation'}
+try{Read-Ds213Can ([byte[]](0,1,0)) 3|Out-Null;throw 'undersampled accepted'}catch{Assert ($_.Exception.Message -notmatch 'undersampled accepted') 'under-sampling validation'}
+Assert ((Get-Ds213BitSamples -SampleRateHz 4000000 -Baud 500000) -eq 8) 'verified sample rate conversion'
+'DS213_CLASSIC_CAN_FRAME_AND_ERRORS_OK'
+$dir=Join-Path ([IO.Path]::GetTempPath()) ('ds213-protocol-'+[Guid]::NewGuid().ToString('N'));$null=New-Item -ItemType Directory -Path $dir
+try{
+ $csv=Join-Path $dir 'can.csv';$wave=Samples (Wrap (WireCan 0x123 @(0x12,0x34,0xFF,0x00))) 8
+ $writer=[IO.StreamWriter]::new($csv,$false,[Text.UTF8Encoding]::new($false))
+ try{$writer.WriteLine('sample_index,c_logic,d_logic');for($i=0;$i -lt $wave.Count;$i++){$writer.WriteLine("$i,$($wave[$i]),1")}}finally{$writer.Dispose()}
+ $decoded=Join-Path $dir 'can-result.csv'
+ $cli=Join-Path $PSScriptRoot '../DS213-Decode.ps1'
+ $result=& pwsh -NoLogo -NoProfile -File $cli -Path $csv -Protocol Can -Channel C -SamplesPerBit 8 -CsvPath $decoded
+ Assert ($LASTEXITCODE -eq 0) 'CAN CLI failed'
+ $result=$result|ConvertFrom-Json
+ Assert ($result.Events.Count -eq 1 -and $result.Events[0].DataHex -eq '12 34 FF 00' -and $result.Events[0].Identifier -eq 0x123 -and (Import-Csv $decoded).Count -eq 1 -and $null -eq $result.Events[0].TimeSeconds) 'CAN CLI / relative sample indices / export mismatch'
+ $gui=Join-Path $PSScriptRoot '../DS213-Signalstudio.ps1'
+ $result=& pwsh -NoLogo -NoProfile -STA -File $gui -Path $csv -CanSelfTest
+ Assert ($LASTEXITCODE -eq 0 -and $result -contains 'DS213_SIGNALSTUDIO_CAN_UI_OK') 'CAN GUI failed'
+ 'DS213_SIGNAL_CLI_AND_CAN_GUI_OK'
+}finally{
+ $actual=Get-Item -LiteralPath $dir;$temp=Get-Item -LiteralPath ([IO.Path]::GetTempPath())
+ if($actual.Parent.FullName -eq $temp.FullName -and $actual.Name -match '^ds213-protocol-[0-9a-f]{32}$'){Remove-Item -LiteralPath $actual.FullName -Recurse -Force}
+}

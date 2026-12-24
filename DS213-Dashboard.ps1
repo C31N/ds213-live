@@ -11,7 +11,7 @@ $doc=[xml][IO.File]::ReadAllText((Join-Path $PSScriptRoot 'DS213-Dashboard.xaml'
 $reader=[System.Xml.XmlNodeReader]::new($doc)
 try { $window=[Windows.Markup.XamlReader]::Load($reader) } finally { $reader.Dispose() }
 $ui=@{}
-foreach($n in 'Badge','ValueA','ValueB','FrameStamp','Plot','PlotFoot','Footer','RunBtn','HoldBtn','TimeBox','TimeBtn','ChannelBox','RangeBox','CouplingBox','ProbeBox','InputBtn','InputInfo','PositionBox','PositionBtn','CaptureBtn','AnalyseBtn','ReferenceBtn','TriggerPanel','TriggerSource','TriggerEdge','TriggerApply','TriggerInfo'){
+foreach($n in 'Badge','ValueA','ValueB','FrameStamp','Plot','PlotFoot','Footer','RunBtn','HoldBtn','TimeBox','TimeBtn','ChannelBox','RangeBox','CouplingBox','ProbeBox','InputBtn','InputInfo','PositionBox','PositionBtn','CaptureBtn','AnalyseBtn','SignalBtn','ReferenceBtn','TriggerPanel','TriggerSource','TriggerEdge','TriggerApply','TriggerInfo'){
     $ui[$n]=$window.FindName($n)
     if(-not $ui[$n]){throw "Fehlendes Element: $n"}
 }
@@ -349,6 +349,16 @@ function Save-Capture($Data){
 $script:captureBusy=$false
 $script:activeCapture=$false
 $ui.AnalyseBtn.Add_Click({try{Start-Analysis}catch{$script:message='Offline-Analyse ließ sich nicht öffnen.'}})
+$ui.SignalBtn.Add_Click({
+    try{
+        $psi=[Diagnostics.ProcessStartInfo]::new()
+        $psi.FileName=(Get-Command pwsh).Source
+        $psi.CreateNoWindow=$true
+        foreach($a in '-NoProfile','-STA','-File',(Join-Path $PSScriptRoot 'DS213-Signalstudio.ps1')){$psi.ArgumentList.Add($a)}
+        $null=[Diagnostics.Process]::Start($psi)
+    }catch{$script:message='Signalstudio ließ sich nicht öffnen.'}
+})
+
 $ui.CaptureBtn.Add_Click({
     if($script:captureBusy -or $script:pending){return}
     if($Demo){

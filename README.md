@@ -113,6 +113,31 @@ pwsh -NoProfile -File .\DS213-Cli.ps1 -ViaDashboard -Action trigger -Source 2 -E
 
 Quelle 0–3 entspricht A–D; die Flanke ist 0=fallend oder 1=steigend. Das Beispiel setzt C steigend. Ältere USB-Profile behalten ihre bisherigen Funktionen, zeigen aber diese Steuerung nicht.
 
+## Signalstudio: UART und klassisches CAN
+
+Im Dashboard **Signalstudio…** drücken oder direkt `DS213-Live.cmd --signals` starten. Eingabe: eine zusammenhängende native 0226/0227-Mischaufnahme (`.ds213rec`) oder eine Digital-CSV mit exakt `sample_index,c_logic,d_logic` (alternativ der DS213-Mischkopf). Index beginnt bei 0 und steigt lückenlos um eins; C/D sind 0/1. CSV mit bis zu zwei Millionen Samples wird gelesen, nicht aus mehreren Messblöcken erfunden. Nur wenn die CSV tatsächlich aus einer zusammenhängenden Aufnahme stammt, ist die Zeitbeziehung zulässig.
+
+- **UART:** 5–9 Datenbits, keine/gerade/ungerade Parität, 1/2 Stoppbits, invertierte Pegel, C/D einzeln oder beide zeitlich sortiert. Start- und Endindex, Hexwert, Paritäts- und Rahmenfehler; ein fehlerhaftes/unvollständiges Zeichen wird nicht als gültiges Datum ausgegeben. Im JSON erscheinen beobachtete Zeichenfolgen, getrennt bei einer Pause von 3,5 Bitzeiten. Das sind keine nachgewiesenen Bafang-Anwendungsrahmen.
+- **Klassisches CAN 2.0:** Standard-ID (11 Bit) und Extended-ID (29 Bit), RTR, DLC 0–8, Nutzdaten, Bit-Stuffing, CRC-15, ACK und EOF. Fehlendes ACK, fehlerhafte CRC, Stuff-/Formfehler und unvollständige Frames werden getrennt angezeigt. CAN FD/ungültige reservierte Felder werden nicht als gültige klassische Frames ausgegeben. JSON enthält außerdem beobachtete ID-/Rahmenart-Häufigkeiten und Abstände in Samples.
+- **Zeit und Export:** Samples/Bit sind Pflicht, mindestens 8 UART und 4 CAN. Baud/Bitrate lässt sich alternativ nur bei separat bestätigter Abtastrate in Hz eingeben. Zeit bedeutet relative Zeit ab Sample 0, nie die PC-Empfangszeit. Tabelle ist sortierbar; CSV exportiert Ereignisse, JSON zusätzlich Metadaten/Übersichten. Keine vorhandene Exportdatei wird ohne explizite neue Wahl überschrieben.
+
+Kommandozeile, rein lesend:
+
+~~~powershell
+pwsh -NoProfile -File .\DS213-Decode.ps1 -Path aufnahme.ds213rec -Protocol Uart -Channel Both -SamplesPerBit 16 -DataBits 8 -Parity None -StopBits 1 -CsvPath uart.csv
+pwsh -NoProfile -File .\DS213-Decode.ps1 -Path signal.csv -Protocol Can -Channel C -SamplesPerBit 8 -CsvPath can.csv
+~~~
+
+Die Zahlen sind nur Beispiele, nicht die Bitraten oder Pinbelegung eines bestimmten Bafang-Modells.
+
+### Bafang UART/CAN passiv untersuchen
+
+Die [Herstellerübersicht UART/CAN](https://www.bafang-e.com/en/media/blog/blog-post/detail/500) unterscheidet beide Kommunikationsarten, enthält aber keine universelle Zuordnung aller modell-/firmwarespezifischen Nutzdaten. Dieses Werkzeug zeigt Rohbytes, CAN-IDs und Protokollfehler; es erfindet keine Bedeutungen wie Drehmoment oder Geschwindigkeit. Maßgeblich sind passende Herstellerdokumentation und echte, freigegebene Mitschnitte. Protokollrahmen basieren auf [Bosch CAN 2.0](https://esd.cs.ucr.edu/webres/can20.pdf) und [Microchip UART](https://developerhelp.microchip.com/xwiki/bin/view/products/mcu-mpu/32bit-mcu/ap-exercises/lab7/step1/).
+
+Nur einen geeigneten, passiven Logikempfang verwenden: CAN-H/CAN-L sind keine TTL-Logikeingänge, daher für C/D einen geeigneten CAN-Empfänger mit sicherem Pegel und passivem RX-Ausgang verwenden; keine zusätzliche Busterminierung, keine Sendefunktion. Beim UART ebenfalls Pegel und Massebezug vorab prüfen; niemals Motor-/Akkuversorgung an Logikeingänge anschließen. Kein aktives Senden, keine Änderung von Motorparametern.
+
+Das private DS213-Laborprofil liefert einzelne begrenzte Fenster (bis zu 512 Samples), so dass insbesondere lange/Extended-CAN-Frames oder höher aufgelöste UART-Folgen abgeschnitten sein können. Bitrate ist ohne verifizierte Abtastrate nicht bestimmbar, Teilrahmen bleiben ausdrücklich unvollständig. Serien werden nicht künstlich aneinandergefügt. Native automatische kontinuierliche Hardware-Aufzeichnung und tatsächlicher Bafang-Mitschnitt sind noch nicht verifiziert. Lange zusammenhängende Digital-CSV kann für die Offline-Analyse importiert werden; sie ist keine Zusicherung über den DS213-Hardwarepuffer.
+
 ## Tests
 
 ```powershell

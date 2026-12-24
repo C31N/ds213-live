@@ -34,3 +34,7 @@
 !/DS213-USB-Vorcheck.ps1
 
 !/DS213-Offline-Test.ps1
+!/Ds213ProtocolDecoder.cs
+!/DS213-Protocol.ps1
+!/DS213-Signalstudio.ps1
+!/DS213-Signalstudio.xaml

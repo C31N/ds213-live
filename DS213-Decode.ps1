@@ -1,9 +1,11 @@
 [CmdletBinding()]
 param(
  [Parameter(Mandatory)][string]$Path,
- [Parameter(Mandatory)][ValidateSet('Uart8N1','I2c7','Spi8')][string]$Protocol,
- [ValidateSet('C','D')][string]$Channel='C',
- [double]$SamplesPerBit=0,
+ [Parameter(Mandatory)][ValidateSet('Uart8N1','Uart','Can','I2c7','Spi8')][string]$Protocol,
+ [ValidateSet('C','D','Both')][string]$Channel='C',
+ [double]$SamplesPerBit=0,[double]$SampleRateHz=0,[double]$Baud=0,
+ [ValidateRange(5,9)][int]$DataBits=8,[ValidateSet('None','Even','Odd')][string]$Parity='None',
+ [ValidateRange(1,2)][int]$StopBits=1,[switch]$Invert,[double]$GapBits=3.5,[string]$CsvPath,
  [ValidateRange(0,3)][int]$SpiMode=0,
  [ValidateSet('A','B')][string]$SelectChannel='A',
  [ValidateRange(0,255)][int]$SelectLow=0,
@@ -13,8 +15,21 @@ param(
 $ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot 'DS213-Recording.ps1')
 . (Join-Path $PSScriptRoot 'DS213-Logic.ps1')
-$r=Import-Ds213Recording $Path
-if($r.Format -cne 'ds213.raw-mixed.v1'){throw 'Diese Aufnahme enthält keine C/D-Spuren.'}
+. (Join-Path $PSScriptRoot 'DS213-Protocol.ps1')
+$r=Import-Ds213SignalWindow $Path
+if($Protocol -in 'Uart','Can'){
+    $step=Get-Ds213BitSamples -SamplesPerBit $SamplesPerBit -SampleRateHz $SampleRateHz -Baud $Baud
+    $events=@(Read-Ds213SignalWindow -Window $r -Protocol $Protocol -Channel $Channel -SamplesPerBit $step -SampleRateHz $SampleRateHz -DataBits $DataBits -Parity $Parity -StopBits $StopBits -Invert:$Invert)
+    if($CsvPath){
+       if(Test-Path -LiteralPath $CsvPath){throw 'CSV-Zieldatei existiert bereits.'}
+       if(!$events.Count){throw 'Keine Ereignisse für CSV.'}
+       $events|Export-Csv -LiteralPath $CsvPath -NoTypeInformation -Encoding utf8 -NoClobber
+    }
+    $summary=if($Protocol -eq 'Can'){@(Get-Ds213CanSummary $events)}else{@(Get-Ds213UartBursts $events -GapBits $GapBits)}
+    [ordered]@{Protocol=$Protocol;Count=$r.Count;IndexUnit='sample';SampleRateHz=if($SampleRateHz -gt 0){$SampleRateHz}else{$null};Timing=if($SampleRateHz -gt 0){'relative; supplied rate'}else{'sample indices only'};Events=$events;Summary=@($summary)}|ConvertTo-Json -Depth 5
+    return
+}
+if($r.Format -cne 'ds213.raw-mixed.v1' -or $Channel -eq 'Both'){throw 'Ältere Protokolle benötigen eine native C/D-Aufnahme und einen Kanal.'}
 $data=if($Channel -eq 'C'){'D'}else{'C'}
 switch($Protocol){
     I2c7 {$events=@(Read-Ds213I2c7 -Clock $r.$Channel -Data $r.$data)}
@@ -25,5 +40,10 @@ switch($Protocol){
         if($coupling -notin 1,3){throw 'CS als Analogspur braucht eine Aufnahme mit DC-Kopplung.'}
         $events=@(Read-Ds213Spi -Clock $r.$Channel -Data $r.$data -SelectRaw $r.$SelectChannel -Mode $SpiMode -SelectLow $SelectLow -SelectHigh $SelectHigh -ActiveHigh:$ActiveHigh -LsbFirst:$LsbFirst)
     }
+}
+if($CsvPath){
+    if(Test-Path -LiteralPath $CsvPath){throw 'CSV-Zieldatei existiert bereits.'}
+    if(!$events.Count){throw 'Keine Ereignisse für CSV.'}
+    $events|Export-Csv -LiteralPath $CsvPath -NoTypeInformation -Encoding utf8 -NoClobber
 }
 [ordered]@{Protocol=$Protocol;Count=$r.Count;IndexUnit='sample';Events=$events}|ConvertTo-Json -Depth 4
