@@ -1,0 +1,48 @@
+[CmdletBinding()]
+param()
+$ErrorActionPreference='Stop'
+# Fixed offline acceptance suite. No enumeration or calls to real USB devices.
+if ($args.Count -ne 0) { Write-Host 'Keine weiteren Argumente erlaubt.'; exit 2 }
+$tests=@(
+    @{File='tests/Capture.Tests.ps1'; Markers=@('FULL_CAPTURE_ROUNDTRIP_OK','COMPARISON_COMPATIBILITY_OK','REFERENCE_SHIFT_AND_EXPORT_OK')},
+    @{File='tests/LogicCapture.Tests.ps1'; Markers=@('DS213_MIXED_ANALYSE_SELFTEST_OK','DS213_MIXED_CAPTURE_OK','DS213_UART_THROUGH_USB_PAGE_BOUNDARY_OK')},
+    @{File='tests/LogicDecode.Tests.ps1'; Markers=@('DS213_UART_AND_I2C_DECODE_OK')},
+    @{File='tests/Paired.Tests.ps1'; Markers=@('PAIRED_TRANSPORT_OK')},
+    @{File='tests/Period.Tests.ps1'; Markers=@('DS213_PERIOD_HINT_OK')},
+    @{File='tests/Series.Tests.ps1'; Markers=@('DS213_SERIES_FORMAT_OK')},
+    @{File='tests/SpiDecode.Tests.ps1'; Markers=@('DS213_MIXED_ANALYSE_SELFTEST_OK','DS213_SPI_ALL_MODES_POLARITIES_BIT_ORDERS_AND_REJECTIONS_OK')},
+    @{File='tests/Transport.Tests.ps1'; Markers=@('TRANSPORT_TEST_OK')},
+    @{File='tests/Trigger.Tests.ps1'; Markers=@('DS213_TRIGGER_READBACK_AND_GATES_OK')},
+    @{File='tests/Worker.Tests.ps1'; Markers=@('USB_WORKER_RECOVERY_OK')},
+    @{File='DS213-Dashboard.ps1'; Markers=@('DS213_DASHBOARD_SELFTEST_OK'); Args=@('-SelfTest')}
+)
+try {
+    $shell=Join-Path $PSHOME 'pwsh.exe'
+    if($PSVersionTable.PSVersion.Major -lt 7 -or -not (Test-Path -LiteralPath $shell -PathType Leaf)){throw 'PowerShell 7 fehlt.'}
+    foreach($t in $tests) {
+        $file=Join-Path $PSScriptRoot $t.File
+        if(-not (Test-Path -LiteralPath $file -PathType Leaf)){throw "Testdatei fehlt: $($t.File)"}
+    }
+    Write-Host 'DS213 Offline-Gesamtpruefung – synthetische Daten, kein echter USB-Zugriff.'
+    $passed=0
+    foreach($t in $tests) {
+        Write-Host ("[{0}/{1}] {2}" -f ($passed+1),$tests.Count,$t.File)
+        $file=Join-Path $PSScriptRoot $t.File
+        $child=@('-NoLogo','-NoProfile','-NonInteractive','-STA','-File',$file)
+        if($t.Args){$child+=@($t.Args)}
+        $output=@(& $shell @child 2>&1)
+        $rc=$LASTEXITCODE
+        $lines=@($output | ForEach-Object { "$_".Trim() })
+        foreach($line in $lines){Write-Host "  $line"}
+        if($rc -ne 0){throw "Test fehlgeschlagen: $($t.File) (Exit $rc)"}
+        foreach($marker in $t.Markers){
+            if($lines -cnotcontains $marker){throw "Erfolgsnachweis fehlt: $($t.File) ($marker)"}
+        }
+        $passed++
+    }
+    Write-Host "BESTANDEN $passed/$($tests.Count) Offline-Testreihen. Keine Hardwarepruefung."
+    exit 0
+} catch {
+    Write-Host "NICHT BESTANDEN: $($_.Exception.Message)"
+    exit 1
+}

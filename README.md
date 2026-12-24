@@ -136,3 +136,10 @@ Keine gerätespezifischen Kalibrierdateien, Seriennummern, Lizenzdaten, privaten
 ### USB-Vorcheck ohne Gerätezugriff
 
 `DS213-Live.cmd --usb-check` zählt ausschließlich vorhandene Windows-Schnittstellen des bekannten Laborprofils und öffnet kein USB-Gerät. NOT_PRESENT bedeutet, dass kein passender Interface-Eintrag vorhanden ist; INTERFACE_PRESENT_NOT_HANDSHAKEN bestätigt nur die Windows-Erkennung, nicht die Kommunikation oder eine Messung. MULTIPLE_INTERFACES bedeutet, dass keine eindeutige Auswahl möglich ist. Original-Firmware bleibt damit nicht als Live-Gerät nachgewiesen.
+
+
+### Offline-Gesamtpruefung / complete offline check
+
+Unter Windows: `DS213-Live.cmd --offline-test`. Zehn synthetische Testskripte und das Dashboard im Selbsttest laufen in getrennten PowerShell-Prozessen. Exit 0 nur bei allen erwarteten Erfolgsnachweisen. Kein echter USB-Zugriff; dies ersetzt keine Hardwareabnahme.
+
+On Windows: `DS213-Live.cmd --offline-test` runs the ten synthetic suites and dashboard self-test. Exit 0 requires all expected success markers. It does not open a USB device or establish hardware acceptance.

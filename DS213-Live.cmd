@@ -6,6 +6,10 @@ if /I "%~1"=="--usb-check" (
   set "interactive=0"
   if not "%~2"=="" goto usage
   goto usbCheck
+) else if /I "%~1"=="--offline-test" (
+  set "interactive=0"
+  if not "%~2"=="" goto usage
+  goto offlineCheck
 ) else if /I "%~1"=="--self-test" (
   set "interactive=0"
   set "dashboardMode=-SelfTest"
@@ -47,8 +51,18 @@ if not exist "%~dp0DS213-USB-Vorcheck.ps1" (
 pwsh.exe -NoProfile -File "%~dp0DS213-USB-Vorcheck.ps1"
 exit /b %errorlevel%
 
+:offlineCheck
+where pwsh.exe >nul 2>nul
+if errorlevel 1 goto missingPwsh
+if not exist "%~dp0DS213-Offline-Test.ps1" (
+  echo DS213-Offline-Test.ps1 fehlt im Programmordner.
+  exit /b 1
+)
+pwsh.exe -NoProfile -File "%~dp0DS213-Offline-Test.ps1"
+exit /b %errorlevel%
+
 :usage
-echo Verwendung: DS213-Live.cmd [--demo^|--local^|--self-test^|--usb-check]
+echo Verwendung: DS213-Live.cmd [--demo^|--local^|--self-test^|--usb-check^|--offline-test]
 exit /b 2
 
 :failed
