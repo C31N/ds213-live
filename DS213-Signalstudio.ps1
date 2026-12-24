@@ -5,17 +5,17 @@ Add-Type -AssemblyName PresentationFramework,PresentationCore,WindowsBase
 . (Join-Path $PSScriptRoot 'DS213-Protocol.ps1')
 [xml]$x=Get-Content -LiteralPath (Join-Path $PSScriptRoot 'DS213-Signalstudio.xaml') -Raw
 $window=[Windows.Markup.XamlReader]::Load([Xml.XmlNodeReader]::new($x))
-$ui=@{};foreach($n in 'OpenCapture','Decode','SaveCsv','SaveJson','SourceInfo','Protocol','Channel','Samples','Invert','UartOptions','DataBits','Parity','Stops','SampleRate','BaudRate','Hint','Summary','Details','Events','Status'){$ui[$n]=$window.FindName($n);if(!$ui[$n]){throw "UI fehlt: $n"}}
+$ui=@{};foreach($n in 'OpenCapture','Decode','Estimate','SaveCsv','SaveJson','SourceInfo','Protocol','Channel','Samples','Invert','UartOptions','DataBits','Parity','Stops','SampleRate','BaudRate','AnalogOptions','AnalogLow','AnalogHigh','Hint','Summary','Details','Events','Status'){$ui[$n]=$window.FindName($n);if(!$ui[$n]){throw "UI fehlt: $n"}}
 $script:signal=$null;$script:events=@();$script:report=$null
 function Clear-Result {
  $script:events=@();$script:report=$null;$ui.Events.ItemsSource=$null;$ui.SaveCsv.IsEnabled=$false;$ui.SaveJson.IsEnabled=$false
  $ui.Summary.Text='Keine Dekodierung.';$ui.Details.Text='';$ui.Status.Text=''
 }
 function Load-Signal([string]$file){
- Clear-Result;$script:signal=$null;$ui.Decode.IsEnabled=$false;$ui.SourceInfo.Text='Noch kein Signal geladen.'
+ Clear-Result;$script:signal=$null;$ui.Decode.IsEnabled=$false;$ui.Estimate.IsEnabled=$false;$ui.SourceInfo.Text='Noch kein Signal geladen.'
  $script:signal=Import-Ds213SignalWindow $file
- $ui.SourceInfo.Text=("{0} • {1} Samples • C/D gemeinsam" -f [IO.Path]::GetFileName($file),$script:signal.Count)
- $ui.Decode.IsEnabled=$true
+ $ui.SourceInfo.Text=("{0} • {1} Samples • {2}" -f [IO.Path]::GetFileName($file),$script:signal.Count,$(if($script:signal.Format -ceq "ds213.raw-pair.v1"){"A/B Rohdaten"}elseif($script:signal.Format -ceq "ds213.raw-mixed.v1"){"A/B/C/D gemeinsam"}else{"C/D CSV"}))
+ $ui.Decode.IsEnabled=$true;$ui.Estimate.IsEnabled=$true
 }
 function Number([string]$s,[string]$name){
  if([string]::IsNullOrWhiteSpace($s)){return 0.0}
@@ -28,9 +28,11 @@ function Decode-Signal {
  if(!$script:signal){return}
  try{
   $protocol=if($ui.Protocol.SelectedIndex -eq 1){'Can'}else{'Uart'}
-  $channel=@('C','D','Both')[$ui.Channel.SelectedIndex]
+  $channel=@('C','D','Both','A','B','AnalogBoth','A-B')[$ui.Channel.SelectedIndex]
+  $lo=$null;$hi=$null
+  if($ui.Channel.SelectedIndex -ge 3){$l=0;$h=0;if(![int]::TryParse($ui.AnalogLow.Text,[ref]$l) -or ![int]::TryParse($ui.AnalogHigh.Text,[ref]$h)){throw 'Bitte zwei ganze ADC-Schwellen eingeben.'};$lo=$l;$hi=$h}
   $sampleRate=Number $ui.SampleRate.Text 'Abtastrate';$baud=Number $ui.BaudRate.Text 'Baudrate';$spb=Get-Ds213BitSamples -SamplesPerBit (Number $ui.Samples.Text 'Samples/Bit') -SampleRateHz $sampleRate -Baud $baud
-  $script:events=@(Read-Ds213SignalWindow -Window $script:signal -Protocol $protocol -Channel $channel -SamplesPerBit $spb -SampleRateHz $sampleRate -DataBits ($ui.DataBits.SelectedIndex+5) -Parity (@('None','Even','Odd')[$ui.Parity.SelectedIndex]) -StopBits ($ui.Stops.SelectedIndex+1) -Invert:([bool]$ui.Invert.IsChecked))
+  $script:events=@(Read-Ds213SignalWindow -Window $script:signal -Protocol $protocol -Channel $channel -SamplesPerBit $spb -SampleRateHz $sampleRate -DataBits ($ui.DataBits.SelectedIndex+5) -Parity (@('None','Even','Odd')[$ui.Parity.SelectedIndex]) -StopBits ($ui.Stops.SelectedIndex+1) -Invert:([bool]$ui.Invert.IsChecked) -AnalogLow $lo -AnalogHigh $hi)
   $valid=@($script:events|Where-Object Valid).Count;$bad=$script:events.Count-$valid
   $ui.Events.ItemsSource=$script:events
   $ui.Summary.Text="{0} Ereignisse • {1} vollständig gültig • {2} Fehler/unvollständig" -f $script:events.Count,$valid,$bad
@@ -59,7 +61,21 @@ function Save-Frames([string]$file,[bool]$json){
 }
 $ui.OpenCapture.Add_Click({$dlg=[Microsoft.Win32.OpenFileDialog]::new();$dlg.Filter='Digitalaufnahme (*.ds213rec;*.csv)|*.ds213rec;*.csv';if($dlg.ShowDialog($window)){try{Load-Signal $dlg.FileName}catch{$ui.Status.Text=$_.Exception.Message}}})
 $ui.Decode.Add_Click({Decode-Signal})
-$ui.Protocol.Add_SelectionChanged({$can=$ui.Protocol.SelectedIndex -eq 1;$ui.UartOptions.Visibility=if($can){'Collapsed'}else{'Visible'};if($can -and $ui.Channel.SelectedIndex -eq 2){$ui.Channel.SelectedIndex=0};Clear-Result})
+$ui.Estimate.Add_Click({
+ try{
+  if(!$script:signal){return}
+  $protocol=if($ui.Protocol.SelectedIndex -eq 1){'Can'}else{'Uart'}
+  $channel=@('C','D','Both','A','B','AnalogBoth','A-B')[$ui.Channel.SelectedIndex]
+  if($channel -in 'Both','AnalogBoth'){throw 'Für die Bitzeitschätzung eine einzelne Spur auswählen.'}
+  $lo=$null;$hi=$null
+  if($ui.Channel.SelectedIndex -ge 3){$l=0;$h=0;if(![int]::TryParse($ui.AnalogLow.Text,[ref]$l) -or ![int]::TryParse($ui.AnalogHigh.Text,[ref]$h)){throw 'Bitte zwei ganze ADC-Schwellen eingeben.'};$lo=$l;$hi=$h}
+  $candidates=@(Find-Ds213SignalTiming -Window $script:signal -Channel $channel -Protocol $protocol -AnalogLow $lo -AnalogHigh $hi)
+  $ui.Status.Text=if(!$candidates.Count){'Zu wenige regelmäßige Flanken für eine Bitzeit-Hypothese.'}else{ 'Mögliche Samples/Bit (keine automatische Wahl): '+(($candidates|ForEach-Object {'{0:F1} ({1}/{2} Flankenabstände)' -f $_.SamplesPerBit,$_.MatchingIntervals,$_.ObservedIntervals}) -join ' • ')}
+ }catch{$ui.Status.Text=$_.Exception.Message}
+})
+
+$ui.Protocol.Add_SelectionChanged({$can=$ui.Protocol.SelectedIndex -eq 1;$ui.UartOptions.Visibility=if($can){'Collapsed'}else{'Visible'};if($can -and $ui.Channel.SelectedIndex -in 2,5){$ui.Channel.SelectedIndex=0};if(!$can -and $ui.Channel.SelectedIndex -eq 6){$ui.Channel.SelectedIndex=0};Clear-Result})
+$ui.Channel.Add_SelectionChanged({$ui.AnalogOptions.Visibility=if($ui.Channel.SelectedIndex -ge 3){'Visible'}else{'Collapsed'};Clear-Result})
 function Show-Export([bool]$json){
  $dlg=[Microsoft.Win32.SaveFileDialog]::new();$dlg.Filter=if($json){'JSON (*.json)|*.json'}else{'CSV (*.csv)|*.csv'}
  if($dlg.ShowDialog($window)){try{Save-Frames $dlg.FileName $json;$ui.Status.Text='Auswertung exportiert.'}catch{$ui.Status.Text=$_.Exception.Message}}
@@ -88,6 +104,15 @@ if($SelfTest){
   if((Import-Csv $out).Count -ne 2){throw 'CSV Ereignisse fehlen.'}
   $j=Join-Path $dir 'frames.json';Save-Frames $j $true
   if((Get-Content $j -Raw|ConvertFrom-Json).Events.Count -ne 2){throw 'JSON Ereignisse fehlen.'}
+  $ui.Channel.SelectedIndex=0;$ui.Estimate.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+  if($ui.Status.Text -notmatch 'Mögliche Samples/Bit'){throw 'Bitzeit-Schätzung in GUI fehlt.'}
+  . (Join-Path $PSScriptRoot 'DS213-Recording.ps1')
+  $raw=[byte[]]@(foreach($bit in $c){for($k=0;$k -lt 8;$k++){if($bit){170}else{80}}})
+  $analog=Join-Path $dir 'analog.ds213rec'
+  $native=ConvertTo-Ds213Recording @{Format='ds213.raw-pair.v1';Origin='demo';ReceivedUtc=[datetime]::UtcNow.ToString('O');Publication=1;Count=$raw.Count;TimebaseIndex=0;RangeA=4;RangeB=4;CouplingA=1;CouplingB=1;PositionA=100;PositionB=100;A=$raw;B=$raw}
+  Export-Ds213Recording $native $analog
+  Load-Signal $analog;$ui.Channel.SelectedIndex=3;$ui.AnalogLow.Text='110';$ui.AnalogHigh.Text='140';Decode-Signal
+  if($script:events.Count -ne 1 -or !$script:events[0].Valid -or $script:events[0].DataHex -ne 'A5'){throw 'Analogdecoder in GUI fehlt.'}
   $bad=Join-Path $dir 'bad.csv';[IO.File]::WriteAllText($bad,"sample_index,c_logic,d_logic`r`n0,1,1`r`n2,0,1`r`n")
   $rejected=$false;try{Load-Signal $bad}catch{$rejected=$true}
   if(!$rejected -or $ui.Decode.IsEnabled -or $ui.SaveCsv.IsEnabled){throw 'CSV-Lücke nicht abgewiesen.'}

@@ -29,6 +29,13 @@ namespace Ds213.Protocol {
   public bool? Ack {get;set;}
   public int? StuffBits {get;set;}
  }
+ public sealed class TimingCandidate {
+  public double SamplesPerBit {get;set;}
+  public int MatchingIntervals {get;set;}
+  public int ObservedIntervals {get;set;}
+  public int OneBitIntervals {get;set;}
+  public double MeanResidualSamples {get;set;}
+ }
  public sealed class LogicCapture {
   public byte[] C {get;set;}
   public byte[] D {get;set;}
@@ -60,6 +67,43 @@ namespace Ds213.Protocol {
    if(bits==null || bits.Length<2 || bits.Length>2000000 || bits.Any(x=>x>1)) throw new ArgumentException("Ungültige Logikspur (2 bis 2.000.000 Samples, nur 0/1).");
    if(double.IsNaN(spb)||double.IsInfinity(spb)||spb<minimum||spb>512) throw new ArgumentException("Samples/Bit außerhalb des unterstützten Bereichs.");
    if(double.IsNaN(sampleRate)||double.IsInfinity(sampleRate)||sampleRate<0) throw new ArgumentException("Abtastrate ungültig.");
+  }
+  // Edge distances supply hypotheses, not a measured baud rate. Never choose for the operator.
+  public static TimingCandidate[] Timing(byte[] bits,double minimum){
+   Validate(bits,minimum,0,minimum);
+   var gaps=new List<int>();int previous=-1;
+   for(int i=1;i<bits.Length;i++)if(bits[i]!=bits[i-1]){
+    if(previous>=0 && i-previous<=8192)gaps.Add(i-previous);
+    previous=i;
+   }
+   if(gaps.Count<4)return new TimingCandidate[0];
+   // Bounded work even for long CSVs: collect at most 512 representative intervals.
+   var observed=gaps.Count<=512?gaps:Enumerable.Range(0,512).Select(i=>gaps[(int)((long)i*gaps.Count/512)]).ToList();
+   var possible=new HashSet<int>();
+   foreach(int gap in observed.Distinct())
+    for(int n=1;n<=12;n++){
+     double s=(double)gap/n;
+     if(s>=minimum&&s<=512)possible.Add((int)Math.Round(s*10));
+    }
+   var output=new List<TimingCandidate>();
+   foreach(int raw in possible){
+    double s=raw/10.0,tolerance=Math.Max(1.0,.12*s),sum=0;int valid=0,one=0;
+    foreach(int gap in observed){
+     int count=(int)Math.Round(gap/s); if(count<1||count>16)continue;
+     double residual=Math.Abs(gap-count*s);
+     if(residual<=tolerance){valid++;sum+=residual;if(count==1)one++;}
+    }
+    if(valid>=4&&valid*4>=observed.Count*3&&one>0)
+     output.Add(new TimingCandidate{SamplesPerBit=s,MatchingIntervals=valid,ObservedIntervals=observed.Count,OneBitIntervals=one,MeanResidualSamples=sum/valid});
+   }
+   // Collapse nearby hypotheses but leave genuinely different timing candidates visible.
+   var ranked=output.OrderByDescending(x=>x.MatchingIntervals).ThenBy(x=>x.MeanResidualSamples).ThenByDescending(x=>x.OneBitIntervals);
+   var selected=new List<TimingCandidate>();
+   foreach(var c in ranked){
+    if(selected.Any(x=>Math.Abs(x.SamplesPerBit-c.SamplesPerBit)<=Math.Max(.2,x.SamplesPerBit*.08)))continue;
+    selected.Add(c);if(selected.Count==5)break;
+   }
+   return selected.ToArray();
   }
   static int Level(byte[] b,int at,bool invert){return b[at]^(invert?1:0);}
   static SignalEvent Event(string p,string ch,string status,int start,int end,double spb,double fs) {

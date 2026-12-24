@@ -2,10 +2,10 @@
 param(
  [Parameter(Mandatory)][string]$Path,
  [Parameter(Mandatory)][ValidateSet('Uart8N1','Uart','Can','I2c7','Spi8')][string]$Protocol,
- [ValidateSet('C','D','Both')][string]$Channel='C',
+ [ValidateSet('C','D','Both','A','B','AnalogBoth','A-B')][string]$Channel='C',
  [double]$SamplesPerBit=0,[double]$SampleRateHz=0,[double]$Baud=0,
  [ValidateRange(5,9)][int]$DataBits=8,[ValidateSet('None','Even','Odd')][string]$Parity='None',
- [ValidateRange(1,2)][int]$StopBits=1,[switch]$Invert,[double]$GapBits=3.5,[string]$CsvPath,
+ [ValidateRange(1,2)][int]$StopBits=1,[switch]$Invert,[double]$GapBits=3.5,[string]$CsvPath,[Nullable[int]]$AnalogLow,[Nullable[int]]$AnalogHigh,
  [ValidateRange(0,3)][int]$SpiMode=0,
  [ValidateSet('A','B')][string]$SelectChannel='A',
  [ValidateRange(0,255)][int]$SelectLow=0,
@@ -19,7 +19,7 @@ $ErrorActionPreference='Stop'
 $r=Import-Ds213SignalWindow $Path
 if($Protocol -in 'Uart','Can'){
     $step=Get-Ds213BitSamples -SamplesPerBit $SamplesPerBit -SampleRateHz $SampleRateHz -Baud $Baud
-    $events=@(Read-Ds213SignalWindow -Window $r -Protocol $Protocol -Channel $Channel -SamplesPerBit $step -SampleRateHz $SampleRateHz -DataBits $DataBits -Parity $Parity -StopBits $StopBits -Invert:$Invert)
+    $events=@(Read-Ds213SignalWindow -Window $r -Protocol $Protocol -Channel $Channel -SamplesPerBit $step -SampleRateHz $SampleRateHz -DataBits $DataBits -Parity $Parity -StopBits $StopBits -Invert:$Invert -AnalogLow $AnalogLow -AnalogHigh $AnalogHigh)
     if($CsvPath){
        if(Test-Path -LiteralPath $CsvPath){throw 'CSV-Zieldatei existiert bereits.'}
        if(!$events.Count){throw 'Keine Ereignisse für CSV.'}
@@ -29,7 +29,7 @@ if($Protocol -in 'Uart','Can'){
     [ordered]@{Protocol=$Protocol;Count=$r.Count;IndexUnit='sample';SampleRateHz=if($SampleRateHz -gt 0){$SampleRateHz}else{$null};Timing=if($SampleRateHz -gt 0){'relative; supplied rate'}else{'sample indices only'};Events=$events;Summary=@($summary)}|ConvertTo-Json -Depth 5
     return
 }
-if($r.Format -cne 'ds213.raw-mixed.v1' -or $Channel -eq 'Both'){throw 'Ältere Protokolle benötigen eine native C/D-Aufnahme und einen Kanal.'}
+if($r.Format -cne 'ds213.raw-mixed.v1' -or $Channel -notin 'C','D'){throw 'Ältere Protokolle benötigen eine native C/D-Aufnahme und einen Kanal.'}
 $data=if($Channel -eq 'C'){'D'}else{'C'}
 switch($Protocol){
     I2c7 {$events=@(Read-Ds213I2c7 -Clock $r.$Channel -Data $r.$data)}

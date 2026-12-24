@@ -109,3 +109,32 @@ try{
  $actual=Get-Item -LiteralPath $dir;$temp=Get-Item -LiteralPath ([IO.Path]::GetTempPath())
  if($actual.Parent.FullName -eq $temp.FullName -and $actual.Name -match '^ds213-protocol-[0-9a-f]{32}$'){Remove-Item -LiteralPath $actual.FullName -Recurse -Force}
 }
+# Native analog and passive difference decoding. All values are synthetic ADC counts, not voltages.
+. (Join-Path $PSScriptRoot '../DS213-Recording.ps1')
+function Pair([byte[]]$Logic){
+ $a=[byte[]]@(foreach($bit in $Logic){if($bit){170}else{80}})
+ $b=[byte[]]@(foreach($bit in $Logic){if($bit){80}else{170}})
+ ConvertTo-Ds213Recording @{
+  Format='ds213.raw-pair.v1';Origin='demo';ReceivedUtc=[datetime]::UtcNow.ToString('O');Publication=1
+  Count=$a.Count;TimebaseIndex=0;RangeA=4;RangeB=4;CouplingA=1;CouplingB=1;PositionA=100;PositionB=100;A=$a;B=$b
+ }
+}
+$pair=Pair (Samples (Uart @(0xA5)) 8)
+$ea=@(Read-Ds213SignalWindow -Window $pair -Protocol Uart -Channel A -SamplesPerBit 8 -AnalogLow 110 -AnalogHigh 140)
+Assert ($ea.Count -eq 1 -and $ea[0].Valid -and $ea[0].Value -eq 0xA5 -and $ea[0].Channel -eq 'A') 'Analog UART A'
+$pair=Pair (Samples (Wrap (WireCan 0x277 @(0x43))) 4)
+$ec=@(Read-Ds213SignalWindow -Window $pair -Protocol Can -Channel A-B -SamplesPerBit 4 -AnalogLow -30 -AnalogHigh 30)
+Assert ($ec.Count -eq 1 -and $ec[0].Valid -and $ec[0].Identifier -eq 0x277 -and $ec[0].DataHex -eq '43') 'Differential raw CAN'
+try{Read-Ds213SignalWindow -Window $pair -Protocol Can -Channel A-B -SamplesPerBit 4|Out-Null;throw 'missing thresholds accepted'}catch{Assert ($_.Exception.Message -notmatch 'missing thresholds accepted') 'Analog missing thresholds'}
+$pair.RangeB=3
+try{Read-Ds213SignalWindow -Window $pair -Protocol Can -Channel A-B -SamplesPerBit 4 -AnalogLow -30 -AnalogHigh 30|Out-Null;throw 'mismatched ranges accepted'}catch{Assert ($_.Exception.Message -notmatch 'mismatched ranges accepted') 'Analog mismatched raw range'}
+$pair.RangeB=4;$pair.CouplingA=2
+try{Read-Ds213SignalWindow -Window $pair -Protocol Can -Channel A-B -SamplesPerBit 4 -AnalogLow -30 -AnalogHigh 30|Out-Null;throw 'AC accepted'}catch{Assert ($_.Exception.Message -notmatch 'AC accepted') 'Analog AC rejection'}
+$pair.CouplingA=1;$pair.A[0]=125;$pair.B[0]=125
+try{Read-Ds213SignalWindow -Window $pair -Protocol Can -Channel A-B -SamplesPerBit 4 -AnalogLow -30 -AnalogHigh 30|Out-Null;throw 'ambiguous initial state accepted'}catch{Assert ($_.Exception.Message -notmatch 'ambiguous initial state accepted') 'Analog hysteresis initialization'}
+'DS213_ANALOG_UART_AND_DIFFERENTIAL_CAN_OK'
+$timingWave=Samples (Uart @(0x55,0x33,0xA1,0xFE)) 12
+$est=@([Ds213.Protocol.Decoder]::Timing($timingWave,8))
+Assert (@($est|Where-Object {[Math]::Abs($_.SamplesPerBit-12) -lt 0.7}).Count -ge 1) 'Timing candidate 12 samples missing'
+Assert (@([Ds213.Protocol.Decoder]::Timing([byte[]](1,1,1,1,1,1),8)).Count -eq 0) 'No idle-only timing hypothesis'
+'DS213_BIT_TIMING_HYPOTHESES_OK'

@@ -130,6 +130,17 @@ pwsh -NoProfile -File .\DS213-Decode.ps1 -Path signal.csv -Protocol Can -Channel
 
 Die Zahlen sind nur Beispiele, nicht die Bitraten oder Pinbelegung eines bestimmten Bafang-Modells.
 
+**Analoge Rohaufnahmen:** Auch native A/B-Aufnahmen ohne digitale C/D-Spuren können jetzt ausgewertet werden. Für A, B oder A+B zwei ausdrücklich anhand der aufgezeichneten ADC-Rohwerte bestimmte Schaltschwellen eingeben. Hysterese verhindert Pegelflattern; der Beginn muss eindeutig sein. AC-Aufnahmen werden abgelehnt. CAN kann auch auf einer passiv aufgezeichneten A-B-Differenz analysiert werden, wenn beide Spuren dieselben Bereichs-, DC- und Positionseinstellungen haben. Differenzschwellen liegen zwischen -255 und +255 ADC-Counts. Gleiche Einstellungen allein sind kein Kalibriernachweis; die elektrische Eignung eines differenziellen Messaufbaus muss vorab feststehen. Dies ist kein direkter Anschlussvorschlag an einen Motor oder Akku. Ein sicherer passiver CAN-Logikempfänger ist der bevorzugte Weg.
+
+~~~powershell
+pwsh -NoProfile -File .\DS213-Decode.ps1 -Path aufnahme.ds213rec -Protocol Uart -Channel A -SamplesPerBit 8 -AnalogLow 110 -AnalogHigh 140
+pwsh -NoProfile -File .\DS213-Decode.ps1 -Path aufnahme.ds213rec -Protocol Can -Channel A-B -SamplesPerBit 4 -AnalogLow -30 -AnalogHigh 30
+~~~
+
+Die ADC-Schwellen gelten ausschließlich für die synthetischen Testaufnahmen; echte Pegel, Abtastrate und sichere Messverbindung sind noch zu prüfen. Analog-CSV ohne Geräteeinstellungen wird dafür nicht akzeptiert.
+
+**Bitzeit schätzen** liefert auf einer einzelnen Spur mehrere mögliche Sampleabstände samt unterstützenden Flankenintervallen. Zu wenige oder unregelmäßige Übergänge werden entsprechend gemeldet. Die Schätzung setzt keinen Parameter automatisch und ergibt ohne bestätigte Abtastrate keine Baudrate; Mehrdeutigkeiten durch Vielfache bleiben möglich.
+
 ### Bafang UART/CAN passiv untersuchen
 
 Die [Herstellerübersicht UART/CAN](https://www.bafang-e.com/en/media/blog/blog-post/detail/500) unterscheidet beide Kommunikationsarten, enthält aber keine universelle Zuordnung aller modell-/firmwarespezifischen Nutzdaten. Dieses Werkzeug zeigt Rohbytes, CAN-IDs und Protokollfehler; es erfindet keine Bedeutungen wie Drehmoment oder Geschwindigkeit. Maßgeblich sind passende Herstellerdokumentation und echte, freigegebene Mitschnitte. Protokollrahmen basieren auf [Bosch CAN 2.0](https://esd.cs.ucr.edu/webres/can20.pdf) und [Microchip UART](https://developerhelp.microchip.com/xwiki/bin/view/products/mcu-mpu/32bit-mcu/ap-exercises/lab7/step1/).

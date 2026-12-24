@@ -12,6 +12,7 @@
    <WrapPanel>
     <Button Name="OpenCapture" Content="Aufnahme / CSV öffnen."/>
     <Button Name="Decode" Content="Auswerten" IsEnabled="False"/>
+    <Button Name="Estimate" Content="Bitzeit schätzen" IsEnabled="False"/>
     <Button Name="SaveCsv" Content="Frames als CSV." IsEnabled="False"/>
     <Button Name="SaveJson" Content="Frames als JSON." IsEnabled="False"/>
    </WrapPanel>
@@ -21,7 +22,7 @@
    <StackPanel>
     <WrapPanel>
      <TextBlock Text="Protokoll" Margin="0,5,8,0"/><ComboBox Name="Protocol" SelectedIndex="0" Width="135"><ComboBoxItem Content="UART"/><ComboBoxItem Content="CAN 2.0"/></ComboBox>
-     <TextBlock Text="Logikspur" Margin="0,5,8,0"/><ComboBox Name="Channel" SelectedIndex="0" Width="90"><ComboBoxItem Content="C"/><ComboBoxItem Content="D"/><ComboBoxItem Content="C + D"/></ComboBox>
+     <TextBlock Text="Logikspur" Margin="0,5,8,0"/><ComboBox Name="Channel" SelectedIndex="0" Width="110"><ComboBoxItem Content="C"/><ComboBoxItem Content="D"/><ComboBoxItem Content="C + D"/><ComboBoxItem Content="A (ADC)"/><ComboBoxItem Content="B (ADC)"/><ComboBoxItem Content="A + B (ADC)"/><ComboBoxItem Content="A-B (Diff.)"/></ComboBox>
      <TextBlock Text="Samples/Bit" Margin="0,5,8,0"/><TextBox Name="Samples" Text="8" Width="72"/>
      <CheckBox Name="Invert" Content="Invertieren" Foreground="#E8F0FB" Margin="0,5,10,0"/>
     </WrapPanel>
@@ -33,6 +34,11 @@
     <WrapPanel>
      <TextBlock Text="Verifizierte Abtastrate (Hz), optional" Margin="0,5,8,0"/><TextBox Name="SampleRate" Width="110"/>
      <TextBlock Text="Baud / Bitrate, alternativ" Margin="0,5,8,0"/><TextBox Name="BaudRate" Width="100" ToolTip="Bei eingetragener Abtastrate und leeren Samples/Bit."/>
+    </WrapPanel>
+    <WrapPanel Name="AnalogOptions" Visibility="Collapsed">
+     <TextBlock Text="ADC-Schwelle tief" Margin="0,5,8,0"/><TextBox Name="AnalogLow" Width="65"/>
+     <TextBlock Text="hoch" Margin="0,5,8,0"/><TextBox Name="AnalogHigh" Width="65"/>
+     <TextBlock Text="Rohcounts, keine Volt; sichere DC-Aufnahme nötig." Foreground="#A8B9D2" Margin="0,5,0,0"/>
     </WrapPanel>
     <TextBlock Name="Hint" Text="Ohne bestätigte Abtastrate: nur Sampleindizes, keine absoluten Zeiten. Für Baudrate Samples/Bit leeren." TextWrapping="Wrap" Foreground="#A8B9D2"/>
    </StackPanel>

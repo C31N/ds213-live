@@ -8,11 +8,11 @@ function Get-Ds213BitSamples {
  return $SamplesPerBit
 }
 function Read-Ds213Uart {
- param([byte[]]$Bits,[double]$SamplesPerBit,[ValidateRange(5,9)][int]$DataBits=8,[ValidateSet('None','Even','Odd')][string]$Parity='None',[ValidateRange(1,2)][int]$StopBits=1,[switch]$Invert,[ValidateSet('C','D')][string]$Channel='C',[double]$SampleRateHz=0)
+ param([byte[]]$Bits,[double]$SamplesPerBit,[ValidateRange(5,9)][int]$DataBits=8,[ValidateSet('None','Even','Odd')][string]$Parity='None',[ValidateRange(1,2)][int]$StopBits=1,[switch]$Invert,[ValidateSet('C','D','A','B','A-B')][string]$Channel='C',[double]$SampleRateHz=0)
  [Ds213.Protocol.Decoder]::Uart($Bits,$SamplesPerBit,$DataBits,$Parity,$StopBits,[bool]$Invert,$Channel,$SampleRateHz)
 }
 function Read-Ds213Can {
- param([byte[]]$Bits,[double]$SamplesPerBit,[switch]$Invert,[ValidateSet('C','D')][string]$Channel='C',[double]$SampleRateHz=0)
+ param([byte[]]$Bits,[double]$SamplesPerBit,[switch]$Invert,[ValidateSet('C','D','A','B','A-B')][string]$Channel='C',[double]$SampleRateHz=0)
  [Ds213.Protocol.Decoder]::Can($Bits,$SamplesPerBit,[bool]$Invert,$Channel,$SampleRateHz)
 }
 function Import-Ds213SignalWindow {
@@ -24,21 +24,46 @@ function Import-Ds213SignalWindow {
  }
  . (Join-Path $PSScriptRoot 'DS213-Recording.ps1')
  $rec=Import-Ds213Recording $file.FullName
- if($rec.Format -cne 'ds213.raw-mixed.v1'){throw 'Diese Aufnahme enthält keine C/D-Spuren.'}
  return $rec
 }
-function Read-Ds213SignalWindow {
- param($Window,[ValidateSet('Uart','Can')][string]$Protocol,[ValidateSet('C','D','Both')][string]$Channel='C',
- [double]$SamplesPerBit,[double]$SampleRateHz=0,[ValidateRange(5,9)][int]$DataBits=8,
- [ValidateSet('None','Even','Odd')][string]$Parity='None',[ValidateRange(1,2)][int]$StopBits=1,[switch]$Invert)
- if(!$Window -or $Window.Count -lt 2){throw 'Kein gültiges Signalfenster.'}
- if($Protocol -eq 'Can' -and $Channel -eq 'Both'){throw 'CAN benötigt genau eine logische RX-Spur.'}
- if($Protocol -eq 'Can'){
-    Read-Ds213Can $Window.$Channel $SamplesPerBit -Channel $Channel -SampleRateHz $SampleRateHz -Invert:$Invert
- }else{
-    $channels=if($Channel -eq 'Both'){@('C','D')}else{@($Channel)}
-    @(foreach($ch in $channels){Read-Ds213Uart $Window.$ch $SamplesPerBit -Channel $ch -SampleRateHz $SampleRateHz -DataBits $DataBits -Parity $Parity -StopBits $StopBits -Invert:$Invert}) | Sort-Object Start,Channel
+function Convert-Ds213AnalogLogic {
+ param($Window,[ValidateSet('A','B','A-B')][string]$Channel,[Nullable[int]]$Low,[Nullable[int]]$High)
+ if($null -eq $Low -or $null -eq $High -or $High-$Low -lt 4){throw 'Zwei ausdrückliche ADC-Schwellen mit mindestens vier Counts Abstand nötig.'}
+ if($Window.Format -cnotin 'ds213.raw-pair.v1','ds213.raw-mixed.v1'){throw 'Analogdecoder benötigt eine native Aufnahme mit Geräteeinstellungen.'}
+ $differential=$Channel -eq 'A-B';$keys=if($differential){@('A','B')}else{@($Channel)}
+ foreach($k in $keys){if($Window.('Coupling'+$k) -notin 1,3 -or $Window.$k.Count -ne $Window.Count){throw 'DC-Aufnahme mit vollständigen Analogspuren erforderlich.'}}
+ if($differential){
+    if($Window.RangeA -ne $Window.RangeB -or $Window.CouplingA -ne $Window.CouplingB -or $Window.PositionA -ne $Window.PositionB){throw 'A-B benötigt passende Bereichs-, DC- und Positionseinstellungen beider Kanäle.'}
+    if($Low -lt -255 -or $High -gt 255){throw 'Differenzschwellen müssen zwischen -255 und +255 ADC-Counts liegen.'}
+ }elseif($Low -lt 0 -or $High -gt 255){throw 'Analogschwellen müssen zwischen 0 und 255 ADC-Counts liegen.'}
+ $bits=[byte[]]::new($Window.Count);$level=-1
+ for($i=0;$i -lt $Window.Count;$i++){
+    $v=if($differential){[int]$Window.A[$i]-[int]$Window.B[$i]}else{[int]$Window.$Channel[$i]}
+    if($v -le $Low){$level=0}elseif($v -ge $High){$level=1}
+    if($level -lt 0){throw 'Anfangspegel innerhalb der Hysterese; kein erfundener Logikzustand.'}
+    $bits[$i]=[byte]$level
  }
+ return ,$bits
+}
+function Read-Ds213SignalWindow {
+ param($Window,[ValidateSet('Uart','Can')][string]$Protocol,[ValidateSet('C','D','Both','A','B','AnalogBoth','A-B')][string]$Channel='C',
+ [double]$SamplesPerBit,[double]$SampleRateHz=0,[ValidateRange(5,9)][int]$DataBits=8,
+ [ValidateSet('None','Even','Odd')][string]$Parity='None',[ValidateRange(1,2)][int]$StopBits=1,[switch]$Invert,
+ [Nullable[int]]$AnalogLow,[Nullable[int]]$AnalogHigh)
+ if(!$Window -or $Window.Count -lt 2){throw 'Kein gültiges Signalfenster.'}
+ if($Protocol -eq 'Can' -and $Channel -in 'Both','AnalogBoth'){throw 'CAN benötigt genau eine logische RX-Spur oder eine A-B-Differenz.'}
+ if($Protocol -eq 'Uart' -and $Channel -eq 'A-B'){throw 'A-B-Differenz wird nur für CAN analysiert.'}
+ $channels=if($Channel -eq 'Both'){@('C','D')}elseif($Channel -eq 'AnalogBoth'){@('A','B')}else{@($Channel)}
+ $events=@(foreach($ch in $channels){
+    if($ch -in 'A','B','A-B'){$bits=Convert-Ds213AnalogLogic $Window $ch $AnalogLow $AnalogHigh}
+    else{
+       if($null -eq $Window.$ch -or $Window.$ch.Count -ne $Window.Count){throw 'Diese Aufnahme enthält keine vollständige C/D-Spur.'}
+       $bits=$Window.$ch
+    }
+    if($Protocol -eq 'Can'){Read-Ds213Can $bits $SamplesPerBit -Channel $ch -SampleRateHz $SampleRateHz -Invert:$Invert}
+    else{Read-Ds213Uart $bits $SamplesPerBit -Channel $ch -SampleRateHz $SampleRateHz -DataBits $DataBits -Parity $Parity -StopBits $StopBits -Invert:$Invert}
+ })
+ $events|Sort-Object Start,Channel
 }
 # Observed statistics, not a Bafang-specific application-layer interpretation.
 function Get-Ds213CanSummary {
@@ -64,4 +89,14 @@ function Get-Ds213UartBursts {
         if($null -ne $e -and $e.Valid){$run.Add($e)}
     }
  }
+}
+
+function Find-Ds213SignalTiming {
+ param($Window,[ValidateSet('C','D','A','B','A-B')][string]$Channel='C',[ValidateSet('Uart','Can')][string]$Protocol='Uart',[Nullable[int]]$AnalogLow,[Nullable[int]]$AnalogHigh)
+ if($Channel -in 'A','B','A-B'){$bits=Convert-Ds213AnalogLogic $Window $Channel $AnalogLow $AnalogHigh}
+ else{
+    if($null -eq $Window.$Channel -or $Window.$Channel.Count -ne $Window.Count){throw 'Diese Aufnahme enthält keine vollständige C/D-Spur.'}
+    $bits=$Window.$Channel
+ }
+ [Ds213.Protocol.Decoder]::Timing($bits,$(if($Protocol -eq 'Can'){4}else{8}))
 }
