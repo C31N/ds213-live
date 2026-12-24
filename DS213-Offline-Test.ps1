@@ -8,7 +8,7 @@ $tests=@(
     @{File='tests/LogicCapture.Tests.ps1'; Markers=@('DS213_MIXED_ANALYSE_SELFTEST_OK','DS213_MIXED_CAPTURE_OK','DS213_UART_THROUGH_USB_PAGE_BOUNDARY_OK')},
     @{File='tests/LogicDecode.Tests.ps1'; Markers=@('DS213_UART_AND_I2C_DECODE_OK')},
     @{File='tests/SerialCan.Tests.ps1'; Markers=@('DS213_UART_EXTENDED_FORMATS_OK','DS213_CLASSIC_CAN_FRAME_AND_ERRORS_OK','DS213_SIGNAL_CLI_AND_CAN_GUI_OK','DS213_ANALOG_UART_AND_DIFFERENTIAL_CAN_OK','DS213_BIT_TIMING_HYPOTHESES_OK')},
-    @{File='DS213-Signalstudio.ps1'; Markers=@('DS213_SIGNALSTUDIO_UI_AND_EXPORT_OK'); Args=@('-SelfTest')},
+    @{File='DS213-Signalstudio.ps1'; Markers=@('DS213_SIGNALSTUDIO_UI_AND_EXPORT_OK','DS213_SIGNALSTUDIO_FILTERS_AND_FULL_EXPORT_OK'); Args=@('-SelfTest')},
     @{File='tests/Paired.Tests.ps1'; Markers=@('PAIRED_TRANSPORT_OK')},
     @{File='tests/Period.Tests.ps1'; Markers=@('DS213_PERIOD_HINT_OK')},
     @{File='tests/Series.Tests.ps1'; Markers=@('DS213_SERIES_FORMAT_OK')},

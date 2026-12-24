@@ -5,14 +5,15 @@ Add-Type -AssemblyName PresentationFramework,PresentationCore,WindowsBase
 . (Join-Path $PSScriptRoot 'DS213-Protocol.ps1')
 [xml]$x=Get-Content -LiteralPath (Join-Path $PSScriptRoot 'DS213-Signalstudio.xaml') -Raw
 $window=[Windows.Markup.XamlReader]::Load([Xml.XmlNodeReader]::new($x))
-$ui=@{};foreach($n in 'OpenCapture','Decode','Estimate','SaveCsv','SaveJson','SourceInfo','Protocol','Channel','Samples','Invert','UartOptions','DataBits','Parity','Stops','SampleRate','BaudRate','AnalogOptions','AnalogLow','AnalogHigh','Hint','Summary','Details','Events','Status'){$ui[$n]=$window.FindName($n);if(!$ui[$n]){throw "UI fehlt: $n"}}
+$ui=@{};foreach($n in 'OpenCapture','Decode','Estimate','SaveCsv','SaveJson','SourceInfo','Protocol','Channel','Samples','Invert','UartOptions','DataBits','Parity','Stops','SampleRate','BaudRate','AnalogOptions','AnalogLow','AnalogHigh','Hint','Summary','Details','Events','Status','FilterPanel','FilterChannel','FilterValidity','FilterId','FilterData','ApplyFilter','ResetFilter','FilterInfo'){$ui[$n]=$window.FindName($n);if(!$ui[$n]){throw "UI fehlt: $n"}}
 $script:signal=$null;$script:events=@();$script:report=$null
 function Clear-Result {
  $script:events=@();$script:report=$null;$ui.Events.ItemsSource=$null;$ui.SaveCsv.IsEnabled=$false;$ui.SaveJson.IsEnabled=$false
+ $ui.FilterPanel.IsEnabled=$false;$ui.FilterInfo.Text='Anzeige: ungefiltert. Export enthaelt immer alle Ereignisse.'
  $ui.Summary.Text='Keine Dekodierung.';$ui.Details.Text='';$ui.Status.Text=''
 }
 function Load-Signal([string]$file){
- Clear-Result;$script:signal=$null;$ui.Decode.IsEnabled=$false;$ui.Estimate.IsEnabled=$false;$ui.SourceInfo.Text='Noch kein Signal geladen.'
+ Clear-Result;Reset-FilterFields;$script:signal=$null;$ui.Decode.IsEnabled=$false;$ui.Estimate.IsEnabled=$false;$ui.SourceInfo.Text='Noch kein Signal geladen.'
  $script:signal=Import-Ds213SignalWindow $file
  $ui.SourceInfo.Text=("{0} • {1} Samples • {2}" -f [IO.Path]::GetFileName($file),$script:signal.Count,$(if($script:signal.Format -ceq "ds213.raw-pair.v1"){"A/B Rohdaten"}elseif($script:signal.Format -ceq "ds213.raw-mixed.v1"){"A/B/C/D gemeinsam"}else{"C/D CSV"}))
  $ui.Decode.IsEnabled=$true;$ui.Estimate.IsEnabled=$true
@@ -22,6 +23,40 @@ function Number([string]$s,[string]$name){
  $n=0.0
  if(![double]::TryParse($s.Trim().Replace(',','.'),[Globalization.NumberStyles]::AllowDecimalPoint,[Globalization.CultureInfo]::InvariantCulture,[ref]$n) -or ![double]::IsFinite($n) -or $n -le 0){throw "$name muss positiv sein."}
  return $n
+}
+function Reset-FilterFields {
+ $ui.FilterChannel.SelectedIndex=0;$ui.FilterValidity.SelectedIndex=0;$ui.FilterId.Text='';$ui.FilterData.Text=''
+}
+function Apply-ResultFilter {
+ if(!$script:report){return}
+ try {
+  $channel=@('','A','B','C','D','A-B')[$ui.FilterChannel.SelectedIndex];$validity=$ui.FilterValidity.SelectedIndex
+  $id=$null;$idText=$ui.FilterId.Text.Trim()
+  if($idText){
+   if($script:report.Protocol -ne 'Can' -or $idText -notmatch '^(?:0x)?[0-9a-f]{1,8}$'){throw 'CAN-ID: 1 bis 8 Hexstellen, optional 0x.'}
+   $id=[Convert]::ToUInt32(($idText -replace '^0x',''),16)
+   if($id -gt 0x1FFFFFFF){throw 'CAN-ID liegt ueber 29 Bit.'}
+  }
+  $data=$ui.FilterData.Text.Trim().ToUpperInvariant();$fragment=$null
+  if($data){
+   $tokens=@($data -split '\s+')
+   if($script:report.Protocol -eq 'Can'){
+    if($tokens.Count -eq 1 -and $data -match '^(?:[0-9A-F]{2}){1,8}$'){$tokens=@([regex]::Matches($data,'[0-9A-F]{2}')|ForEach-Object Value)}
+    if($tokens.Count -gt 8 -or @($tokens|Where-Object {$_ -notmatch '^[0-9A-F]{2}$'}).Count){throw 'CAN-Daten: ganze Hex-Bytes, z.B. 12 34 oder 1234.'}
+   }else{
+    if($tokens.Count -ne 1 -or $tokens[0] -notmatch '^[0-9A-F]{2,3}$'){throw 'UART-Daten: genau ein Hex-Zeichen (2 oder 3 Stellen).'}
+   }
+   $fragment='(?:^| )'+[regex]::Escape(($tokens -join ' '))+'(?: |$)'
+  }
+  $filtered=@($script:events|Where-Object {
+   (!$channel -or $_.Channel -eq $channel) -and
+   ($validity -eq 0 -or ($validity -eq 1 -and $_.Valid) -or ($validity -eq 2 -and !$_.Valid)) -and
+   ($null -eq $id -or ($null -ne $_.Identifier -and [uint32]$_.Identifier -eq $id)) -and
+   (!$fragment -or ($_.DataHex -and $_.DataHex -match $fragment))
+  })
+  $ui.Events.ItemsSource=$filtered
+  $ui.FilterInfo.Text=('Anzeige: {0}/{1} Ereignisse. Export enthaelt immer alle Ereignisse.' -f $filtered.Count,$script:events.Count)
+ }catch{$ui.FilterInfo.Text=('Filter nicht angewendet; letzte Anzeige bleibt. '+$_.Exception.Message)}
 }
 function Decode-Signal {
  Clear-Result
@@ -46,6 +81,7 @@ function Decode-Signal {
   }
   $script:report=[ordered]@{Protocol=$protocol;Channel=$channel;Count=$script:signal.Count;SamplesPerBit=$spb;SampleRateHz=if($sampleRate -gt 0){$sampleRate}else{$null};Events=$script:events;Summary=@($summary)}
   $ui.SaveCsv.IsEnabled=($script:events.Count -gt 0);$ui.SaveJson.IsEnabled=$true
+  $ui.FilterPanel.IsEnabled=$true;$ui.FilterId.IsEnabled=($protocol -eq 'Can');Apply-ResultFilter
  }catch{$ui.Status.Text=$_.Exception.Message}
 }
 function Save-Frames([string]$file,[bool]$json){
@@ -74,18 +110,29 @@ $ui.Estimate.Add_Click({
  }catch{$ui.Status.Text=$_.Exception.Message}
 })
 
-$ui.Protocol.Add_SelectionChanged({$can=$ui.Protocol.SelectedIndex -eq 1;$ui.UartOptions.Visibility=if($can){'Collapsed'}else{'Visible'};if($can -and $ui.Channel.SelectedIndex -in 2,5){$ui.Channel.SelectedIndex=0};if(!$can -and $ui.Channel.SelectedIndex -eq 6){$ui.Channel.SelectedIndex=0};Clear-Result})
+$ui.Protocol.Add_SelectionChanged({$can=$ui.Protocol.SelectedIndex -eq 1;$ui.UartOptions.Visibility=if($can){'Collapsed'}else{'Visible'};if($can -and $ui.Channel.SelectedIndex -in 2,5){$ui.Channel.SelectedIndex=0};if(!$can -and $ui.Channel.SelectedIndex -eq 6){$ui.Channel.SelectedIndex=0};Reset-FilterFields;Clear-Result})
 $ui.Channel.Add_SelectionChanged({$ui.AnalogOptions.Visibility=if($ui.Channel.SelectedIndex -ge 3){'Visible'}else{'Collapsed'};Clear-Result})
 function Show-Export([bool]$json){
  $dlg=[Microsoft.Win32.SaveFileDialog]::new();$dlg.Filter=if($json){'JSON (*.json)|*.json'}else{'CSV (*.csv)|*.csv'}
  if($dlg.ShowDialog($window)){try{Save-Frames $dlg.FileName $json;$ui.Status.Text='Auswertung exportiert.'}catch{$ui.Status.Text=$_.Exception.Message}}
 }
 $ui.SaveCsv.Add_Click({Show-Export $false});$ui.SaveJson.Add_Click({Show-Export $true})
+$ui.ApplyFilter.Add_Click({Apply-ResultFilter});$ui.ResetFilter.Add_Click({Reset-FilterFields;Apply-ResultFilter})
 if($Path){Load-Signal $Path}
 if($CanSelfTest){
  if(!$Path){throw 'CAN-Selbsttest benötigt synthetische CSV-Datei.'}
  $ui.Protocol.SelectedIndex=1;$ui.Samples.Text='8';Decode-Signal
  if($script:events.Count -ne 1 -or !$script:events[0].Valid -or $script:events[0].Identifier -ne 0x123 -or $script:events[0].DataHex -ne '12 34 FF 00'){throw ('Signalstudio CAN fehlgeschlagen: '+$ui.Status.Text)}
+ $ui.FilterId.Text='0x123';$ui.FilterData.Text='34 FF';$ui.ApplyFilter.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+ if($ui.Events.Items.Count -ne 1){throw 'CAN ID/Datenfilter fehlt.'}
+ $ui.FilterData.Text='34F';Apply-ResultFilter
+ if($ui.Events.Items.Count -ne 1 -or $ui.FilterInfo.Text -notmatch 'nicht angewendet'){throw 'Ungueltige Hex-Suche nicht abgewiesen.'}
+ $ui.FilterData.Text='34 FF';$ui.FilterId.Text='124';Apply-ResultFilter
+ if($ui.Events.Items.Count -ne 0 -or $script:report.Events.Count -ne 1){throw 'CAN Leerfilter verfaelscht den Export.'}
+ $ui.FilterId.Text='20000000';Apply-ResultFilter
+ if($ui.Events.Items.Count -ne 0 -or $ui.FilterInfo.Text -notmatch 'nicht angewendet'){throw 'ID oberhalb 29 Bit nicht abgewiesen.'}
+ $ui.ResetFilter.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+ if($ui.Events.Items.Count -ne 1){throw 'CAN Filterreset fehlt.'}
  'DS213_SIGNALSTUDIO_CAN_UI_OK';return
 }
 if($SelfTest){
@@ -100,10 +147,18 @@ if($SelfTest){
   if($script:events[0].DataHex -ne 'A5' -or $script:events[1].DataHex -ne '5A'){throw 'Signalstudio UART Werte falsch.'}
   $ui.SampleRate.Text='8000';Decode-Signal
   if($null -eq $script:events[0].TimeSeconds){throw 'Relative Zeit fehlt.'}
+  $ui.FilterChannel.SelectedIndex=3;$ui.FilterData.Text='A5';$ui.FilterValidity.SelectedIndex=1
+  $ui.ApplyFilter.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+  if($ui.Events.Items.Count -ne 1 -or $ui.Events.Items[0].Channel -ne 'C' -or $ui.FilterInfo.Text -notmatch '1/2'){throw 'UART Anzeigefilter fehlt.'}
+  $ui.FilterValidity.SelectedIndex=2;Apply-ResultFilter
+  if($ui.Events.Items.Count -ne 0 -or $script:report.Events.Count -ne 2){throw 'Fehlerfilter oder vollstaendiger Export falsch.'}
   $out=Join-Path $dir 'frames.csv';Save-Frames $out $false
   if((Import-Csv $out).Count -ne 2){throw 'CSV Ereignisse fehlen.'}
   $j=Join-Path $dir 'frames.json';Save-Frames $j $true
   if((Get-Content $j -Raw|ConvertFrom-Json).Events.Count -ne 2){throw 'JSON Ereignisse fehlen.'}
+  $ui.ResetFilter.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+  if($ui.Events.Items.Count -ne 2){throw 'Filterreset falsch.'}
+  'DS213_SIGNALSTUDIO_FILTERS_AND_FULL_EXPORT_OK'
   $ui.Channel.SelectedIndex=0;$ui.Estimate.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
   if($ui.Status.Text -notmatch 'Mögliche Samples/Bit'){throw 'Bitzeit-Schätzung in GUI fehlt.'}
   . (Join-Path $PSScriptRoot 'DS213-Recording.ps1')

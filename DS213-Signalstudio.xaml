@@ -46,6 +46,14 @@
   <StackPanel Grid.Row="2" Margin="0,0,0,8">
    <TextBlock Name="Summary" Text="Keine Dekodierung." FontWeight="Bold" TextWrapping="Wrap"/>
    <TextBlock Name="Details" Foreground="#A8B9D2" TextWrapping="Wrap"/>
+   <WrapPanel Name="FilterPanel" IsEnabled="False" Margin="0,8,0,0">
+    <TextBlock Text="Spur" Margin="0,5,6,0"/><ComboBox Name="FilterChannel" SelectedIndex="0" Width="82"><ComboBoxItem Content="Alle"/><ComboBoxItem Content="A"/><ComboBoxItem Content="B"/><ComboBoxItem Content="C"/><ComboBoxItem Content="D"/><ComboBoxItem Content="A-B"/></ComboBox>
+    <TextBlock Text="Status" Margin="0,5,6,0"/><ComboBox Name="FilterValidity" SelectedIndex="0" Width="125"><ComboBoxItem Content="Alle"/><ComboBoxItem Content="Gültig"/><ComboBoxItem Content="Fehler/Teilrahmen"/></ComboBox>
+    <TextBlock Text="CAN-ID (hex)" Margin="0,5,6,0"/><TextBox Name="FilterId" Width="92" MaxLength="10" IsEnabled="False" ToolTip="Numerische ID, z.B. 123 oder 0x18FF0001."/>
+    <TextBlock Text="Daten (hex)" Margin="0,5,6,0"/><TextBox Name="FilterData" Width="130" MaxLength="32" ToolTip="Ganze Bytes bzw. UART-Zeichen, z.B. 12 34 oder A5."/>
+    <Button Name="ApplyFilter" Content="Filtern"/><Button Name="ResetFilter" Content="Filter zurücksetzen"/>
+   </WrapPanel>
+   <TextBlock Name="FilterInfo" Foreground="#FFD16D" TextWrapping="Wrap" Text="Anzeige: ungefiltert. Export enthält immer alle Ereignisse."/>
   </StackPanel>
   <DataGrid Grid.Row="3" Name="Events" Background="#131F31" Foreground="#111827" AlternatingRowBackground="#E8EFF8" RowBackground="White" GridLinesVisibility="Horizontal" IsReadOnly="True" CanUserAddRows="False" CanUserDeleteRows="False" AutoGenerateColumns="False" EnableRowVirtualization="True" EnableColumnVirtualization="True" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto">
    <DataGrid.Columns>

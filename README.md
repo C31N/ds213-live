@@ -141,6 +141,8 @@ Die ADC-Schwellen gelten ausschließlich für die synthetischen Testaufnahmen; e
 
 **Bitzeit schätzen** liefert auf einer einzelnen Spur mehrere mögliche Sampleabstände samt unterstützenden Flankenintervallen. Zu wenige oder unregelmäßige Übergänge werden entsprechend gemeldet. Die Schätzung setzt keinen Parameter automatisch und ergibt ohne bestätigte Abtastrate keine Baudrate; Mehrdeutigkeiten durch Vielfache bleiben möglich.
 
+**Anzeige filtern:** Spur, gueltig/fehlerhaft, numerische CAN-ID (Hex) und ganze Hex-Datenbytes bzw. ein UART-Zeichen waehlen. `Filtern` anwenden; die Zaehlung zeigt sichtbare/gesamte Ereignisse. `Filter zuruecksetzen` zeigt wieder alle. Ungueltige Eingaben veraendern die vorherige Anzeige nicht. CSV und JSON enthalten immer die vollstaendige Auswertung einschliesslich aller Fehlerereignisse, unabhaengig vom Anzeigefilter.
+
 ### Bafang UART/CAN passiv untersuchen
 
 Die [Herstellerübersicht UART/CAN](https://www.bafang-e.com/en/media/blog/blog-post/detail/500) unterscheidet beide Kommunikationsarten, enthält aber keine universelle Zuordnung aller modell-/firmwarespezifischen Nutzdaten. Dieses Werkzeug zeigt Rohbytes, CAN-IDs und Protokollfehler; es erfindet keine Bedeutungen wie Drehmoment oder Geschwindigkeit. Maßgeblich sind passende Herstellerdokumentation und echte, freigegebene Mitschnitte. Protokollrahmen basieren auf [Bosch CAN 2.0](https://esd.cs.ucr.edu/webres/can20.pdf) und [Microchip UART](https://developerhelp.microchip.com/xwiki/bin/view/products/mcu-mpu/32bit-mcu/ap-exercises/lab7/step1/).
