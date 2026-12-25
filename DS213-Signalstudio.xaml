@@ -64,7 +64,8 @@
     <DataGridTextColumn Header="Zeit relativ [s]" Binding="{Binding TimeSeconds,StringFormat=F6}" Width="110"/>
     <DataGridTextColumn Header="Status" Binding="{Binding Status}" Width="125"/>
     <DataGridTextColumn Header="CAN-ID (hex)" Binding="{Binding IdentifierHex}" Width="100"/>
-    <DataGridTextColumn Header="DLC" Binding="{Binding Dlc}" Width="47"/>
+    <DataGridTextColumn Header="DLC roh" Binding="{Binding Dlc}" Width="66"/>
+    <DataGridTextColumn Header="Bytes" Binding="{Binding PayloadLength}" Width="54"/>
     <DataGridTextColumn Header="Extended" Binding="{Binding Extended}" Width="75"/>
     <DataGridTextColumn Header="RTR" Binding="{Binding Remote}" Width="52"/>
     <DataGridTextColumn Header="Daten (hex)" Binding="{Binding DataHex}" Width="*"/>

@@ -23,6 +23,7 @@ namespace Ds213.Protocol {
   public bool? Extended {get;set;}
   public bool? Remote {get;set;}
   public int? Dlc {get;set;}
+  public int? PayloadLength {get;set;}
   public int? CrcReceived {get;set;}
   public int? CrcCalculated {get;set;}
   public bool? CrcOk {get;set;}
@@ -216,14 +217,18 @@ namespace Ds213.Protocol {
      }
      e.Identifier=id;e.IdentifierHex=id.ToString(extended?"X8":"X3",CultureInfo.InvariantCulture);
      e.Extended=extended;e.Remote=rtr==1;
-     int dlc=rr.Field(4);e.Dlc=dlc;if(dlc>8)throw new CanProblem("UnsupportedDlc");
-     var bytes=new List<int>();if(rtr==0)for(int k=0;k<dlc;k++)bytes.Add(rr.Field(8));
+     int dlc=rr.Field(4);e.Dlc=dlc;
+     // Classical CAN retains the four-bit DLC on the wire. Codes 9-15
+     // correspond to eight data bytes; FD was rejected before this point.
+     int payloadLength=rtr==0?Math.Min(dlc,8):0;
+     var bytes=new List<int>();for(int k=0;k<payloadLength;k++)bytes.Add(rr.Field(8));
      int calc=Crc15(rr.InputBits);int rx=rr.Field(15,false);
      e.CrcCalculated=calc;e.CrcReceived=rx;e.CrcOk=calc==rx;
      rr.FinishStuffing();e.StuffBits=rr.StuffCount;
      if(rr.Plain()!=1)throw new CanProblem("FormError");
      e.Ack=rr.Plain()==0;if(rr.Plain()!=1)throw new CanProblem("FormError");
      for(int k=0;k<7;k++)if(rr.Plain()!=1)throw new CanProblem("FormError");
+     e.PayloadLength=payloadLength;
      e.Status=calc!=rx?"CrcError":e.Ack==true?"Frame":"NoAck";
      e.Valid=calc==rx&&e.Ack==true;
      // Only a CRC-correct complete frame exposes its payload; NoAck remains visibly unconfirmed.
