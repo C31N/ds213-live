@@ -497,6 +497,15 @@ if($SelfTest){
         if($ui.SpiOptions.Visibility -ne 'Visible' -or $ui.BitStep.Visibility -ne 'Collapsed'){throw 'SPI-Eingabefelder falsch.'}
         $ui.DecodeGo.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
         if($ui.DecodeResults.Text -notmatch 'CS-Schwellen'){throw 'SPI ohne Schwellen akzeptiert.'}
+        if($env:DS213_TEST_LEGACY_UART_FIXTURE -eq '1'){
+            $ui.BitStep.Text='8'
+            foreach($index in 2,3){
+                $ui.DecodeKind.SelectedIndex=$index
+                $ui.DecodeGo.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+                if($ui.DecodeResults.Text -notmatch 'Stoppbit fehlerhaft' -or $ui.DecodeResults.Text -notmatch '0xA5' -or $ui.DecodeResults.Text -match '0x15'){throw 'Legacy UART recovery in GUI fehlt'}
+            }
+            'DS213_LEGACY_UART_GUI_OK'
+        }
         if($env:DS213_TEST_SPI_FIXTURE -eq '1'){
             $ui.SpiLow.Text='80';$ui.SpiHigh.Text='165'
             $ui.DecodeGo.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))

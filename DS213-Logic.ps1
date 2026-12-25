@@ -1,28 +1,14 @@
 # Offline, single-window protocol decoders. Channel values are logical bits.
 function Read-Ds213Uart8N1 {
     param([byte[]]$Bits,[double]$SamplesPerBit)
-    if(![double]::IsFinite($SamplesPerBit) -or $SamplesPerBit -lt 8 -or $SamplesPerBit -gt 512){throw 'UART benötigt 8 bis 512 Samples pro Bit.'}
-    if($Bits.Count -gt 512 -or @($Bits.Where({$_ -gt 1})).Count){throw 'Ungültige Logikspur.'}
-    for($i=1;$i -lt $Bits.Count;$i++){
-        if(!$Bits[$i-1] -or $Bits[$i]){continue}
-        if($i+[Math]::Ceiling(10*$SamplesPerBit) -gt $Bits.Count){
-            [pscustomobject]@{Start=$i;Status='Partial';Byte=$null}
-            break
-        }
-        if($Bits[$i+[int][Math]::Floor(0.5*$SamplesPerBit)]){continue}
-        $value=0
-        for($b=0;$b -lt 8;$b++){
-            $at=$i+[int][Math]::Floor(($b+1.5)*$SamplesPerBit)
-            $value=$value -bor ([int]$Bits[$at] -shl $b)
-        }
-        $stop=$i+[int][Math]::Floor(9.5*$SamplesPerBit)
-        if(!$Bits[$stop]){
-            [pscustomobject]@{Start=$i;Status='FramingError';Byte=$null}
-            break # No re-sync after an ambiguous malformed frame inside the same window.
-        }
-        [pscustomobject]@{Start=$i;Status='Byte';Byte=$value}
-        # Never skip a falling start edge at an immediately adjacent byte.
-        $i=$i+[int][Math]::Floor(9.5*$SamplesPerBit)
+    if(![double]::IsFinite($SamplesPerBit) -or $SamplesPerBit -lt 8 -or $SamplesPerBit -gt 512){throw 'UART benoetigt 8 bis 512 Samples pro Bit.'}
+    if($Bits.Count -gt 512 -or @($Bits.Where({$_ -gt 1})).Count){throw 'Ungueltige Logikspur.'}
+    if($Bits.Count -lt 2){return}
+    # Keep the older Studio/CLI event schema, but use the same validated
+    # C# decoding and post-error idle gate as the current Signalstudio.
+    if(-not ('Ds213.Protocol.Decoder' -as [type])){Add-Type -Path (Join-Path $PSScriptRoot 'Ds213ProtocolDecoder.cs') -ErrorAction Stop}
+    foreach($event in [Ds213.Protocol.Decoder]::Uart($Bits,$SamplesPerBit,8,'None',1,$false,'C',0)){
+        [pscustomobject]@{Start=$event.Start;Status=if($event.Valid){'Byte'}else{$event.Status};Byte=if($event.Valid){$event.Value}else{$null}}
     }
 }
 function Read-Ds213I2c7 {
