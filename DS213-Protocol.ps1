@@ -22,6 +22,35 @@ function Read-Ds213Can {
  param([byte[]]$Bits,[double]$SamplesPerBit,[switch]$Invert,[ValidateSet('C','D','A','B','A-B')][string]$Channel='C',[double]$SampleRateHz=0)
  [Ds213.Protocol.Decoder]::Can($Bits,$SamplesPerBit,[bool]$Invert,$Channel,$SampleRateHz)
 }
+# DS213-ECHO SaveBuf: 4096 interleaved A/B/C/D bytes, 512-byte trailer.
+# No magic/version/checksum exists in this legacy file. Treat it as a
+# structurally compatible capture, never as authenticated hardware metadata.
+function Import-Ds213EchoBuf {
+ param([Parameter(Mandatory)][IO.Stream]$Stream)
+ if($Stream.Length -ne 0x4200){throw 'ECHO BUF: Dateigroesse muss exakt 16896 Byte sein.'}
+ $Stream.Position=0
+ [byte[]]$raw=[byte[]]::new(0x4200);$offset=0
+ while($offset -lt $raw.Length){
+  $read=$Stream.Read($raw,$offset,$raw.Length-$offset)
+  if($read -le 0){throw 'ECHO BUF: Unvollstaendige Aufnahme.'}
+  $offset+=$read
+ }
+ $a=[byte[]]::new(4096);$b=[byte[]]::new(4096);$c=[byte[]]::new(4096);$d=[byte[]]::new(4096)
+ for($i=0;$i -lt 4096;$i++){
+  $j=$i*4
+  if($raw[$j+2] -gt 1 -or $raw[$j+3] -gt 1){throw 'ECHO BUF: Digitale Spur muss 0 oder 1 enthalten.'}
+  $a[$i]=$raw[$j];$b[$i]=$raw[$j+1];$c[$i]=$raw[$j+2];$d[$i]=$raw[$j+3]
+ }
+ # Firmware stores five menu pairs and four position words (28 bytes).
+ # The remaining trailer bytes are zeroed by SaveBuf; retain the raw
+ # settings without guessing coupling, voltage scale or sample rate.
+ for($i=0x401c;$i -lt $raw.Length;$i++){
+  if($raw[$i] -ne 0){throw 'ECHO BUF: Unerwartete Daten in der Firmware-Nullauffuellung.'}
+ }
+ $trailer=[Convert]::ToHexString([byte[]]$raw[0x4000..0x401b]).ToLowerInvariant()
+ [pscustomobject]@{Format='echo-buf-v1';Count=4096;A=$a;B=$b;C=$c;D=$d;FirmwareBufSettingsHex=$trailer}
+}
+
 function Import-Ds213SignalWindow {
  param([Parameter(Mandatory)][string]$Path)
  $file=Get-Item -LiteralPath $Path -ErrorAction Stop
@@ -36,12 +65,15 @@ function Import-Ds213SignalWindow {
       if($null -ne $data.FirmwareCsvHeader){
        $rec=[pscustomobject]@{Format='echo-csv-v1';Count=$data.Count;A=$data.A;B=$data.B;C=$data.C;D=$data.D;FirmwareCsvHeader=$data.FirmwareCsvHeader}
       }else{$rec=[pscustomobject]@{Format='digital-csv';Count=$data.Count;C=$data.C;D=$data.D}}
+   }elseif($file.Extension -ieq '.buf'){
+      $rec=Import-Ds213EchoBuf -Stream $lock
    }else{
       . (Join-Path $PSScriptRoot 'DS213-Recording.ps1')
       $rec=Import-Ds213Recording $file.FullName
    }
    $source=[ordered]@{FileName=$file.Name;Sha256=$hash;Bytes=$lock.Length;Format=$rec.Format}
    if($rec.Format -ceq 'echo-csv-v1'){$source.FirmwareCsvHeader=$rec.FirmwareCsvHeader}
+   if($rec.Format -ceq 'echo-buf-v1'){$source.FirmwareBufSettingsHex=$rec.FirmwareBufSettingsHex;$source.FirmwareFormatVerified=$false}
    $rec|Add-Member -NotePropertyName Source -NotePropertyValue ([pscustomobject]$source)
    return $rec
  }finally{$lock.Dispose()}

@@ -10,6 +10,7 @@ $tests=@(
     @{File='tests/SerialCan.Tests.ps1'; Markers=@('DS213_UART_EXTENDED_FORMATS_OK','DS213_CLASSIC_CAN_FRAME_AND_ERRORS_OK','DS213_SIGNAL_CLI_AND_CAN_GUI_OK','DS213_ANALOG_UART_AND_DIFFERENTIAL_CAN_OK','DS213_BIT_TIMING_HYPOTHESES_OK','DS213_REPORT_SOURCE_PROVENANCE_OK','DS213_BAFANG_PASSIVE_PROFILE_OK')},
     @{File='tests/UartRecovery.Tests.ps1'; Markers=@('DS213_UART_RECOVERY_11_CASES_OK')},
     @{File='tests/CanDlc.Tests.ps1'; Markers=@('DS213_CAN_DLC_26_CASES_OK')},
+    @{File='tests/EchoBuf.Tests.ps1'; Markers=@('DS213_ECHO_BUF_IMPORT_OK','DS213_ECHO_BUF_7_BAD_CASES_REJECTED','DS213_ECHO_BUF_ANALOG_NOT_INFERRED')},
     @{File='tests/EchoCsv.Tests.ps1'; Markers=@('DS213_ECHO_CSV_IMPORT_OK','DS213_ECHO_CSV_10_BAD_CASES_REJECTED')},
     @{File='tests/BafangDlc.Tests.ps1'; Markers=@('DS213_BAFANG_CLASSIC_DLC_PROFILE_OK')},
     @{File='tests/LegacyUartRecovery.Tests.ps1'; Markers=@('DS213_LEGACY_UART_RECOVERY_OK')},

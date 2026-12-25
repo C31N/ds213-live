@@ -10,7 +10,7 @@
    <TextBlock Text="Signalstudio" FontSize="30" FontWeight="Bold"/>
    <TextBlock Text="UART und klassisches CAN • passive Analyse aufgezeichneter Digitalpegel" Foreground="#A8B9D2" Margin="0,4,0,10"/>
    <WrapPanel>
-    <Button Name="OpenCapture" Content="Aufnahme / CSV öffnen."/>
+    <Button Name="OpenCapture" Content="Aufnahme / CSV / BUF öffnen."/>
     <Button Name="Decode" Content="Auswerten" IsEnabled="False"/>
     <Button Name="Estimate" Content="Bitzeit schätzen" IsEnabled="False"/>
     <Button Name="SaveCsv" Content="Frames als CSV." IsEnabled="False"/>

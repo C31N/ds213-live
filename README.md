@@ -219,3 +219,15 @@ für native Aufnahmen mit bestätigten Geräteeinstellungen reserviert.
 Die Originaldatei bleibt unverändert. Beschädigte, abgeschnittene, überzählige
 oder inkonsistente Fenster werden vollständig abgelehnt. Kein Live-USB,
 keine physische Bafang-Aufnahme, keine Firmwareänderung.
+
+### DS213-ECHO Signalbuffer (BUF) direkt einlesen (offline)
+
+Dateien `SGNALxxx.BUF` aus dem vorhandenen Firmware-Quellstand
+`SaveBuf` (File.c): exakt 16.896 Byte, 4096 Interleaved-Proben
+A/B/C/D, 28 Byte rohe Einstellungen und 484 Byte Nullauffuellung.
+Signalstudio und Decode-CLI lesen die C/D-Spuren direkt fuer UART und CAN.
+A/B-Rohcounts, SHA-256 und Einstellungsbytes bleiben erhalten; Zeitbasis,
+Spannung und Herkunft werden nicht aus dem unversionierten Format abgeleitet.
+Dateien anderer Firmwareversionen koennen abweichen; ein bestandener
+Strukturtest bestaetigt nicht die Geraeteherkunft. Keine Analogdekodierung
+ohne nachgewiesene native Einstellungen, kein USB-Zugriff, kein Schreiben.
