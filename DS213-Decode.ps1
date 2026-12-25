@@ -10,12 +10,13 @@ param(
  [ValidateSet('A','B')][string]$SelectChannel='A',
  [ValidateRange(0,255)][int]$SelectLow=0,
  [ValidateRange(0,255)][int]$SelectHigh=0,
- [switch]$ActiveHigh,[switch]$LsbFirst
+ [switch]$ActiveHigh,[switch]$LsbFirst,[switch]$BafangCan
 )
 $ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot 'DS213-Recording.ps1')
 . (Join-Path $PSScriptRoot 'DS213-Logic.ps1')
 . (Join-Path $PSScriptRoot 'DS213-Protocol.ps1')
+if($BafangCan -and $Protocol -ne 'Can'){throw 'Bafang-CAN-Profil erfordert klassisches CAN.'}
 $r=Import-Ds213SignalWindow $Path
 if($Protocol -in 'Uart','Can'){
     $step=Get-Ds213BitSamples -SamplesPerBit $SamplesPerBit -SampleRateHz $SampleRateHz -Baud $Baud
@@ -26,7 +27,9 @@ if($Protocol -in 'Uart','Can'){
        $events|Export-Csv -LiteralPath $CsvPath -NoTypeInformation -Encoding utf8 -NoClobber
     }
     $summary=if($Protocol -eq 'Can'){@(Get-Ds213CanSummary $events)}else{@(Get-Ds213UartBursts $events -GapBits $GapBits)}
-    New-Ds213ProtocolReport -Window $r -Protocol $Protocol -Channel $Channel -SamplesPerBit $step -SampleRateHz $SampleRateHz -Baud $Baud -Invert ([bool]$Invert) -DataBits $DataBits -Parity $Parity -StopBits $StopBits -GapBits $GapBits -AnalogLow $AnalogLow -AnalogHigh $AnalogHigh -Events $events -Summary @($summary)|ConvertTo-Json -Depth 6
+    $report=New-Ds213ProtocolReport -Window $r -Protocol $Protocol -Channel $Channel -SamplesPerBit $step -SampleRateHz $SampleRateHz -Baud $Baud -Invert ([bool]$Invert) -DataBits $DataBits -Parity $Parity -StopBits $StopBits -GapBits $GapBits -AnalogLow $AnalogLow -AnalogHigh $AnalogHigh -Events $events -Summary @($summary)
+    if($BafangCan){$report.Application=Get-Ds213BafangCanTelemetry $events}
+    $report|ConvertTo-Json -Depth 8
     return
 }
 if($r.Format -cne 'ds213.raw-mixed.v1' -or $Channel -notin 'C','D'){throw 'Ältere Protokolle benötigen eine native C/D-Aufnahme und einen Kanal.'}

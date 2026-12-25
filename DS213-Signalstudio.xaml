@@ -26,6 +26,7 @@
      <TextBlock Text="Samples/Bit" Margin="0,5,8,0"/><TextBox Name="Samples" Text="8" Width="72"/>
      <CheckBox Name="Invert" Content="Invertieren" Foreground="#E8F0FB" Margin="0,5,10,0"/>
     </WrapPanel>
+    <CheckBox Name="BafangCan" Visibility="Collapsed" Content="Bafang M500/M600: empirisches CAN-Telemetrieprofil" Foreground="#E8F0FB" Margin="0,2,10,7"/>
     <WrapPanel Name="UartOptions">
      <TextBlock Text="Datenbits" Margin="0,5,8,0"/><ComboBox Name="DataBits" SelectedIndex="3" Width="64"><ComboBoxItem Content="5"/><ComboBoxItem Content="6"/><ComboBoxItem Content="7"/><ComboBoxItem Content="8"/><ComboBoxItem Content="9"/></ComboBox>
      <TextBlock Text="Parität" Margin="0,5,8,0"/><ComboBox Name="Parity" SelectedIndex="0" Width="100"><ComboBoxItem Content="Keine"/><ComboBoxItem Content="Gerade"/><ComboBoxItem Content="Ungerade"/></ComboBox>

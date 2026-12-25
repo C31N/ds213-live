@@ -1,4 +1,5 @@
 # Passive decoding of one observed window. No communication with bus or device.
+. (Join-Path $PSScriptRoot 'DS213-BafangCan.ps1')
 if(-not ('Ds213.Protocol.Decoder' -as [type])){Add-Type -Path (Join-Path $PSScriptRoot 'Ds213ProtocolDecoder.cs') -ErrorAction Stop}
 function Get-Ds213BitSamples {
  param([double]$SamplesPerBit=0,[double]$SampleRateHz=0,[double]$Baud=0)

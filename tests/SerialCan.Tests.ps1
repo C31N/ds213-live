@@ -123,6 +123,31 @@ try{
  $result=& pwsh -NoLogo -NoProfile -STA -File $gui -Path $csv -CanSelfTest
  Assert ($LASTEXITCODE -eq 0 -and $result -contains 'DS213_SIGNALSTUDIO_CAN_UI_OK') 'CAN GUI failed'
  'DS213_SIGNAL_CLI_AND_CAN_GUI_OK'
+ # Community documentation's worked example; wire bits reconstructed, not a physical recording.
+ $bafang=Join-Path $dir 'bafang.csv'
+ $wave=Samples (Wrap (WireCan 0x02F83201 @(0xC4,9,0xE8,3,0xE2,0x14,0x32,0x3C) -Extended)) 8
+ $writer=[IO.StreamWriter]::new($bafang,$false,[Text.UTF8Encoding]::new($false))
+ try{$writer.WriteLine('sample_index,c_logic,d_logic');for($i=0;$i -lt $wave.Count;$i++){$writer.WriteLine("$i,$($wave[$i]),1")}}finally{$writer.Dispose()}
+ $report=(& pwsh -NoLogo -NoProfile -File $cli -Path $bafang -Protocol Can -SamplesPerBit 8 -BafangCan)|ConvertFrom-Json
+ Assert ($LASTEXITCODE -eq 0 -and $report.Events.Count -eq 1 -and $report.Events[0].Valid -and $report.Application.DecodedCount -eq 1) 'Bafang CLI frame/profile'
+ $v=$report.Application.Rows[0].Telemetry
+ Assert ($v.SpeedKmh -eq 25 -and $v.CurrentA -eq 10 -and $v.VoltageV -eq 53.46 -and $v.ControllerTempC -eq 10 -and $v.MotorTempC -eq 20) 'Bafang documented telemetry example'
+ $r=(& pwsh -NoLogo -NoProfile -STA -File $gui -Path $bafang -BafangCanSelfTest)
+ Assert ($LASTEXITCODE -eq 0 -and $r -contains 'DS213_BAFANG_GUI_OK') 'Bafang GUI/profile invalidation'
+ # Other broadcasts plus negative controls; no transmission or configuration commands.
+ $e=@(Read-Ds213Can (Samples (Wrap (WireCan 0x02F83201 @(0,0,0,128,0,0,255,255) -Extended)) 8) 8)
+ $v=(Get-Ds213BafangCanTelemetry $e).Rows[0].Telemetry
+ Assert ($null -eq $v.CurrentA -and $v.CurrentRaw -eq 32768 -and $null -eq $v.ControllerTempC -and $null -eq $v.MotorTempC) 'Unknown sign/sensor not guessed'
+ $e=@(Read-Ds213Can (Samples (Wrap (WireCan 0x02F83200 @(101,1,0,54,0xEE,2,0x2C,0x27) -Extended)) 8) 8)
+ $v=(Get-Ds213BafangCanTelemetry $e).Rows[0].Telemetry
+ Assert ($null -eq $v.BatteryPercent -and $v.CadenceRpm -eq 54 -and $v.TorqueSignalMv -eq 750 -and $v.RangeKm -eq 100.28) 'Bafang battery/cadence units'
+ $v=Convert-Ds213BafangPayload 0x02FF1200 ([byte[]]@(7));Assert ($v.Brake -and $v.MotorStopped -and $v.BatteryUndervoltage) 'Bafang observed flags'
+ $v=Convert-Ds213BafangPayload 0x01F83100 ([byte[]]@(0xEE,2,0,0xE2));Assert ($v.TorqueRaw -eq 750 -and $v.CounterRaw -eq 226) 'Bafang observed torque raw'
+ foreach($bad in @((WireCan 0x02F83201 @(1,2) -Extended),(WireCan 0x02F83201 @(0,0,0,0,0,0,0,0) -Extended -BadCrc),(WireCan 0x02F83201 @(0,0,0,0,0,0,0,0) -Extended -NoAck),(WireCan 0x02F83201 @() -Extended -Remote -Dlc 8),(WireCan 0x123 @(0,0,0,0,0,0,0,0)))){
+   $ev=@(Read-Ds213Can (Samples (Wrap $bad) 8) 8);Assert ((Get-Ds213BafangCanTelemetry $ev).DecodedCount -eq 0) 'Invalid, non-data or unknown frame must stay raw'
+ }
+ 'DS213_BAFANG_PASSIVE_PROFILE_OK'
+
 }finally{
  $actual=Get-Item -LiteralPath $dir;$temp=Get-Item -LiteralPath ([IO.Path]::GetTempPath())
  if($actual.Parent.FullName -eq $temp.FullName -and $actual.Name -match '^ds213-protocol-[0-9a-f]{32}$'){Remove-Item -LiteralPath $actual.FullName -Recurse -Force}
