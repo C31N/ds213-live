@@ -26,7 +26,7 @@ if($Protocol -in 'Uart','Can'){
        $events|Export-Csv -LiteralPath $CsvPath -NoTypeInformation -Encoding utf8 -NoClobber
     }
     $summary=if($Protocol -eq 'Can'){@(Get-Ds213CanSummary $events)}else{@(Get-Ds213UartBursts $events -GapBits $GapBits)}
-    [ordered]@{Protocol=$Protocol;Count=$r.Count;IndexUnit='sample';SampleRateHz=if($SampleRateHz -gt 0){$SampleRateHz}else{$null};Timing=if($SampleRateHz -gt 0){'relative; supplied rate'}else{'sample indices only'};Events=$events;Summary=@($summary)}|ConvertTo-Json -Depth 5
+    New-Ds213ProtocolReport -Window $r -Protocol $Protocol -Channel $Channel -SamplesPerBit $step -SampleRateHz $SampleRateHz -Baud $Baud -Invert ([bool]$Invert) -DataBits $DataBits -Parity $Parity -StopBits $StopBits -GapBits $GapBits -AnalogLow $AnalogLow -AnalogHigh $AnalogHigh -Events $events -Summary @($summary)|ConvertTo-Json -Depth 6
     return
 }
 if($r.Format -cne 'ds213.raw-mixed.v1' -or $Channel -notin 'C','D'){throw 'Ältere Protokolle benötigen eine native C/D-Aufnahme und einen Kanal.'}

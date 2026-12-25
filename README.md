@@ -143,6 +143,11 @@ Die ADC-Schwellen gelten ausschließlich für die synthetischen Testaufnahmen; e
 
 **Anzeige filtern:** Spur, gueltig/fehlerhaft, numerische CAN-ID (Hex) und ganze Hex-Datenbytes bzw. ein UART-Zeichen waehlen. `Filtern` anwenden; die Zaehlung zeigt sichtbare/gesamte Ereignisse. `Filter zuruecksetzen` zeigt wieder alle. Ungueltige Eingaben veraendern die vorherige Anzeige nicht. CSV und JSON enthalten immer die vollstaendige Auswertung einschliesslich aller Fehlerereignisse, unabhaengig vom Anzeigefilter.
 
+**Reproduzierbare JSON-Auswertung:** Die Datei enthaelt SHA-256, Dateiname, Groesse und Format der
+verwendeten Aufnahme, alle tatsaechlich angewandten Parameter (Pegel, Bitzeit, UART-Rahmen, ADC-Schwellen)
+und vorhandene native Aufnahmeeinstellungen. Aenderungen an den Dekodierparametern leeren die alte Ansicht
+und sperren den Export, bis erneut ausgewertet wurde. Filter aendern weiterhin nur die Anzeige.
+
 ### Bafang UART/CAN passiv untersuchen
 
 Die [Herstellerübersicht UART/CAN](https://www.bafang-e.com/en/media/blog/blog-post/detail/500) unterscheidet beide Kommunikationsarten, enthält aber keine universelle Zuordnung aller modell-/firmwarespezifischen Nutzdaten. Dieses Werkzeug zeigt Rohbytes, CAN-IDs und Protokollfehler; es erfindet keine Bedeutungen wie Drehmoment oder Geschwindigkeit. Maßgeblich sind passende Herstellerdokumentation und echte, freigegebene Mitschnitte. Protokollrahmen basieren auf [Bosch CAN 2.0](https://esd.cs.ucr.edu/webres/can20.pdf) und [Microchip UART](https://developerhelp.microchip.com/xwiki/bin/view/products/mcu-mpu/32bit-mcu/ap-exercises/lab7/step1/).

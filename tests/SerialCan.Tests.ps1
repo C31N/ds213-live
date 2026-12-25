@@ -101,6 +101,24 @@ try{
  Assert ($LASTEXITCODE -eq 0) 'CAN CLI failed'
  $result=$result|ConvertFrom-Json
  Assert ($result.Events.Count -eq 1 -and $result.Events[0].DataHex -eq '12 34 FF 00' -and $result.Events[0].Identifier -eq 0x123 -and (Import-Csv $decoded).Count -eq 1 -and $null -eq $result.Events[0].TimeSeconds) 'CAN CLI / relative sample indices / export mismatch'
+ Assert ($result.Format -eq 'ds213.protocol-report.v1' -and $result.Channel -eq 'C' -and $result.Count -eq $wave.Count -and $result.SamplesPerBit -eq 8 -and $result.Source.Sha256 -eq (Get-FileHash $csv -Algorithm SHA256).Hash -and $null -eq $result.Parameters.DataBits -and !$result.Parameters.Invert -and $null -eq $result.SampleRateHz) 'CLI report provenance or parameter mismatch'
+
+ $rateResult=& pwsh -NoLogo -NoProfile -File $cli -Path $csv -Protocol Can -Channel C -SampleRateHz 4000000 -Baud 500000
+ Assert ($LASTEXITCODE -eq 0) 'CAN CLI Baud-based report failed'
+ $rateResult=$rateResult|ConvertFrom-Json
+ Assert ($rateResult.SamplesPerBit -eq 8 -and $rateResult.Parameters.BaudEntered -eq 500000 -and $rateResult.Parameters.BitTimingInput -eq 'supplied-baud-and-sample-rate' -and $rateResult.SampleRateHz -eq 4000000 -and $rateResult.Events[0].TimeSeconds -gt 0) 'CLI baud/relative time report mismatch'
+ $before=Import-Ds213SignalWindow $csv
+ $exclusive=[IO.File]::Open($csv,[IO.FileMode]::Open,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None)
+ try{
+  $rejected=$false;try{Import-Ds213SignalWindow $csv|Out-Null}catch{$rejected=$true}
+  Assert $rejected 'Concurrent exclusive writer not rejected'
+ }finally{$exclusive.Dispose()}
+ # Change a single valid sample in a new fixture; original imported evidence must remain identical.
+ $changed=Join-Path $dir 'changed.csv'
+ $lines=[IO.File]::ReadAllLines($csv);$lines[1]='0,1,0';[IO.File]::WriteAllLines($changed,$lines)
+ $after=Import-Ds213SignalWindow $changed
+ Assert ($after.Source.Sha256 -ne $before.Source.Sha256 -and $after.Source.Bytes -gt 0 -and $before.D[0] -eq 1 -and $after.D[0] -eq 0) 'Source fingerprint or imported snapshot mismatch'
+ 'DS213_REPORT_SOURCE_PROVENANCE_OK'
  $gui=Join-Path $PSScriptRoot '../DS213-Signalstudio.ps1'
  $result=& pwsh -NoLogo -NoProfile -STA -File $gui -Path $csv -CanSelfTest
  Assert ($LASTEXITCODE -eq 0 -and $result -contains 'DS213_SIGNALSTUDIO_CAN_UI_OK') 'CAN GUI failed'

@@ -79,7 +79,7 @@ function Decode-Signal {
   }else{
       $ui.Details.Text+=' • '+$summary.Count+' beobachtete Zeichenfolgen (3,5 Bit Leerlauf; keine bestätigten Anwendungsrahmen).'
   }
-  $script:report=[ordered]@{Protocol=$protocol;Channel=$channel;Count=$script:signal.Count;SamplesPerBit=$spb;SampleRateHz=if($sampleRate -gt 0){$sampleRate}else{$null};Events=$script:events;Summary=@($summary)}
+  $script:report=New-Ds213ProtocolReport -Window $script:signal -Protocol $protocol -Channel $channel -SamplesPerBit $spb -SampleRateHz $sampleRate -Baud $baud -Invert ([bool]$ui.Invert.IsChecked) -DataBits ($ui.DataBits.SelectedIndex+5) -Parity (@('None','Even','Odd')[$ui.Parity.SelectedIndex]) -StopBits ($ui.Stops.SelectedIndex+1) -AnalogLow $lo -AnalogHigh $hi -Events $script:events -Summary @($summary)
   $ui.SaveCsv.IsEnabled=($script:events.Count -gt 0);$ui.SaveJson.IsEnabled=$true
   $ui.FilterPanel.IsEnabled=$true;$ui.FilterId.IsEnabled=($protocol -eq 'Can');Apply-ResultFilter
  }catch{$ui.Status.Text=$_.Exception.Message}
@@ -112,6 +112,15 @@ $ui.Estimate.Add_Click({
 
 $ui.Protocol.Add_SelectionChanged({$can=$ui.Protocol.SelectedIndex -eq 1;$ui.UartOptions.Visibility=if($can){'Collapsed'}else{'Visible'};if($can -and $ui.Channel.SelectedIndex -in 2,5){$ui.Channel.SelectedIndex=0};if(!$can -and $ui.Channel.SelectedIndex -eq 6){$ui.Channel.SelectedIndex=0};Reset-FilterFields;Clear-Result})
 $ui.Channel.Add_SelectionChanged({$ui.AnalogOptions.Visibility=if($ui.Channel.SelectedIndex -ge 3){'Visible'}else{'Collapsed'};Clear-Result})
+function Invalidate-Settings {
+ if($script:report){
+  Clear-Result
+  $ui.Status.Text='Einstellungen geaendert. Bitte erneut auswerten, bevor exportiert wird.'
+ }
+}
+foreach($name in 'Samples','SampleRate','BaudRate','AnalogLow','AnalogHigh'){$ui[$name].Add_TextChanged({Invalidate-Settings})}
+foreach($name in 'DataBits','Parity','Stops'){$ui[$name].Add_SelectionChanged({Invalidate-Settings})}
+$ui.Invert.Add_Checked({Invalidate-Settings});$ui.Invert.Add_Unchecked({Invalidate-Settings})
 function Show-Export([bool]$json){
  $dlg=[Microsoft.Win32.SaveFileDialog]::new();$dlg.Filter=if($json){'JSON (*.json)|*.json'}else{'CSV (*.csv)|*.csv'}
  if($dlg.ShowDialog($window)){try{Save-Frames $dlg.FileName $json;$ui.Status.Text='Auswertung exportiert.'}catch{$ui.Status.Text=$_.Exception.Message}}
@@ -155,10 +164,20 @@ if($SelfTest){
   $out=Join-Path $dir 'frames.csv';Save-Frames $out $false
   if((Import-Csv $out).Count -ne 2){throw 'CSV Ereignisse fehlen.'}
   $j=Join-Path $dir 'frames.json';Save-Frames $j $true
-  if((Get-Content $j -Raw|ConvertFrom-Json).Events.Count -ne 2){throw 'JSON Ereignisse fehlen.'}
+  $report=Get-Content $j -Raw|ConvertFrom-Json
+  if($report.Events.Count -ne 2 -or $report.Format -ne 'ds213.protocol-report.v1' -or $report.Source.Sha256 -ne (Get-FileHash $csv -Algorithm SHA256).Hash -or $report.Parameters.DataBits -ne 8 -or $report.Parameters.Parity -ne 'None' -or $report.Parameters.StopBits -ne 1 -or $report.SampleRateHz -ne 8000 -or $report.IndexUnit -ne 'sample' -or $report.Parameters.Invert){throw 'JSON Auswertung nicht reproduzierbar.'}
   $ui.ResetFilter.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
   if($ui.Events.Items.Count -ne 2){throw 'Filterreset falsch.'}
   'DS213_SIGNALSTUDIO_FILTERS_AND_FULL_EXPORT_OK'
+  $ui.Parity.SelectedIndex=1
+  if($script:report -or $ui.SaveJson.IsEnabled -or $ui.SaveCsv.IsEnabled -or $ui.Events.Items.Count -ne 0 -or $ui.Status.Text -notmatch 'erneut auswerten'){throw 'Alte Auswertung nach Aenderung von Parametern exportierbar.'}
+  $ui.Parity.SelectedIndex=0;Decode-Signal
+  if(!$ui.SaveJson.IsEnabled -or $script:report.Parameters.Parity -ne 'None'){throw 'Neue Auswertung fehlt.'}
+  $ui.Invert.IsChecked=$true
+  if($script:report -or $ui.SaveJson.IsEnabled){throw 'Alte Auswertung nach Invertieren noch exportierbar.'}
+  $ui.Invert.IsChecked=$false;Decode-Signal
+  'DS213_REPORT_PROVENANCE_AND_STALE_EXPORT_OK'
+
   $ui.Channel.SelectedIndex=0;$ui.Estimate.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
   if($ui.Status.Text -notmatch 'Mögliche Samples/Bit'){throw 'Bitzeit-Schätzung in GUI fehlt.'}
   . (Join-Path $PSScriptRoot 'DS213-Recording.ps1')
@@ -168,6 +187,10 @@ if($SelfTest){
   Export-Ds213Recording $native $analog
   Load-Signal $analog;$ui.Channel.SelectedIndex=3;$ui.AnalogLow.Text='110';$ui.AnalogHigh.Text='140';Decode-Signal
   if($script:events.Count -ne 1 -or !$script:events[0].Valid -or $script:events[0].DataHex -ne 'A5'){throw 'Analogdecoder in GUI fehlt.'}
+  if($script:report.Parameters.AnalogLow -ne 110 -or $script:report.Parameters.AnalogHigh -ne 140 -or $script:report.NativeSettings.Origin -ne 'demo' -or $script:report.NativeSettings.RangeA -ne 4 -or $script:report.Source.Format -ne 'ds213.raw-pair.v1'){throw 'Analoge Aufnahmemetadaten fehlen.'}
+  $ui.AnalogHigh.Text='141'
+  if($script:report -or $ui.SaveJson.IsEnabled){throw 'Alter Export nach analoger Schwellenaenderung noch aktiv.'}
+
   $bad=Join-Path $dir 'bad.csv';[IO.File]::WriteAllText($bad,"sample_index,c_logic,d_logic`r`n0,1,1`r`n2,0,1`r`n")
   $rejected=$false;try{Load-Signal $bad}catch{$rejected=$true}
   if(!$rejected -or $ui.Decode.IsEnabled -or $ui.SaveCsv.IsEnabled){throw 'CSV-Lücke nicht abgewiesen.'}

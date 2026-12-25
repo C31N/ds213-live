@@ -18,13 +18,49 @@ function Read-Ds213Can {
 function Import-Ds213SignalWindow {
  param([Parameter(Mandatory)][string]$Path)
  $file=Get-Item -LiteralPath $Path -ErrorAction Stop
- if($file.Extension -ieq '.csv'){
-    $data=[Ds213.Protocol.Decoder]::ImportCsv($file.FullName)
-    return [pscustomobject]@{Format='digital-csv';Count=$data.Count;C=$data.C;D=$data.D}
+ if($file.PSIsContainer){throw 'Aufnahmedatei erwartet.'}
+ # Hold a read-only sharing lock across hashing and parsing: no concurrent writer can change the bytes.
+ $lock=[IO.File]::Open($file.FullName,[IO.FileMode]::Open,[IO.FileAccess]::Read,[IO.FileShare]::Read)
+ try {
+   if($lock.Length -gt 64MB){throw 'Aufnahme ist groesser als 64 MiB.'}
+   $hash=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($lock)).ToLowerInvariant()
+   if($file.Extension -ieq '.csv'){
+      $data=[Ds213.Protocol.Decoder]::ImportCsv($file.FullName)
+      $rec=[pscustomobject]@{Format='digital-csv';Count=$data.Count;C=$data.C;D=$data.D}
+   }else{
+      . (Join-Path $PSScriptRoot 'DS213-Recording.ps1')
+      $rec=Import-Ds213Recording $file.FullName
+   }
+   $rec|Add-Member -NotePropertyName Source -NotePropertyValue ([pscustomobject]@{FileName=$file.Name;Sha256=$hash;Bytes=$lock.Length;Format=$rec.Format})
+   return $rec
+ }finally{$lock.Dispose()}
+}
+# Save every input necessary for reproducible decoding. Source receipt time is not signal time.
+function New-Ds213ProtocolReport {
+ param($Window,[ValidateSet('Uart','Can')][string]$Protocol,[string]$Channel,
+ [double]$SamplesPerBit,[double]$SampleRateHz=0,[double]$Baud=0,[bool]$Invert=$false,
+ [int]$DataBits=8,[string]$Parity='None',[int]$StopBits=1,[double]$GapBits=3.5,
+ [Nullable[int]]$AnalogLow,[Nullable[int]]$AnalogHigh,[object[]]$Events,[object[]]$Summary)
+ if(!$Window.Source){throw 'Aufnahmeherkunft fehlt.'}
+ $native=$null
+ if($Window.Format -cin 'ds213.raw-pair.v1','ds213.raw-mixed.v1'){
+  $native=[ordered]@{}
+  foreach($name in 'Origin','ReceivedUtc','Publication','TimebaseIndex','RangeA','RangeB','CouplingA','CouplingB','PositionA','PositionB'){$native[$name]=$Window.$name}
  }
- . (Join-Path $PSScriptRoot 'DS213-Recording.ps1')
- $rec=Import-Ds213Recording $file.FullName
- return $rec
+ $parameters=[ordered]@{
+  Invert=$Invert;BitTimingInput=if($Baud -gt 0){'supplied-baud-and-sample-rate'}else{'supplied-samples-per-bit'}
+  BaudEntered=if($Baud -gt 0){$Baud}else{$null}
+  DataBits=if($Protocol -eq 'Uart'){$DataBits}else{$null}
+  Parity=if($Protocol -eq 'Uart'){$Parity}else{$null}
+  StopBits=if($Protocol -eq 'Uart'){$StopBits}else{$null}
+  GapBits=if($Protocol -eq 'Uart'){$GapBits}else{$null}
+  AnalogLow=if($Channel -in 'A','B','AnalogBoth','A-B'){$AnalogLow}else{$null}
+  AnalogHigh=if($Channel -in 'A','B','AnalogBoth','A-B'){$AnalogHigh}else{$null}
+ }
+ [ordered]@{Format='ds213.protocol-report.v1';Protocol=$Protocol;Channel=$Channel;Count=$Window.Count
+  IndexUnit='sample';SamplesPerBit=$SamplesPerBit;SampleRateHz=if($SampleRateHz -gt 0){$SampleRateHz}else{$null}
+  Timing=if($SampleRateHz -gt 0){'relative; supplied rate'}else{'sample indices only'}
+  Source=$Window.Source;NativeSettings=$native;Parameters=$parameters;Events=@($Events);Summary=@($Summary)}
 }
 function Convert-Ds213AnalogLogic {
  param($Window,[ValidateSet('A','B','A-B')][string]$Channel,[Nullable[int]]$Low,[Nullable[int]]$High)
