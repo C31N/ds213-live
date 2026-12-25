@@ -6,6 +6,7 @@ if ($args.Count -ne 0) { Write-Host 'Keine weiteren Argumente erlaubt.'; exit 2 
 $tests=@(
     @{File='tests/Capture.Tests.ps1'; Markers=@('FULL_CAPTURE_ROUNDTRIP_OK','COMPARISON_COMPATIBILITY_OK','REFERENCE_SHIFT_AND_EXPORT_OK')},
     @{File='tests/LogicCapture.Tests.ps1'; Markers=@('DS213_MIXED_ANALYSE_SELFTEST_OK','DS213_MIXED_CAPTURE_OK','DS213_UART_THROUGH_USB_PAGE_BOUNDARY_OK')},
+    @{File='tests/ProtocolExport.Tests.ps1'; Markers=@('DS213_ATOMIC_PROTOCOL_EXPORT_8_CHECKS_OK')},
     @{File='tests/LogicDecode.Tests.ps1'; Markers=@('DS213_UART_AND_I2C_DECODE_OK')},
     @{File='tests/SerialCan.Tests.ps1'; Markers=@('DS213_UART_EXTENDED_FORMATS_OK','DS213_CLASSIC_CAN_FRAME_AND_ERRORS_OK','DS213_SIGNAL_CLI_AND_CAN_GUI_OK','DS213_ANALOG_UART_AND_DIFFERENTIAL_CAN_OK','DS213_BIT_TIMING_HYPOTHESES_OK','DS213_REPORT_SOURCE_PROVENANCE_OK','DS213_BAFANG_PASSIVE_PROFILE_OK')},
     @{File='tests/UartRecovery.Tests.ps1'; Markers=@('DS213_UART_RECOVERY_11_CASES_OK')},

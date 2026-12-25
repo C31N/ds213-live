@@ -65,6 +65,12 @@ function Write-Ds213AtomicText([string]$Path,[string]$Value,[switch]$Overwrite){
         [IO.File]::Move($temp,$dest,[bool]$Overwrite)
     }finally{if([IO.File]::Exists($temp)){[IO.File]::Delete($temp)}}
 }
+# Protocol exports use the same no-clobber atomic writer as raw captures.
+function Export-Ds213ProtocolCsv([object[]]$Events,[string]$Path){
+    if(!$Events.Count){throw 'Keine Ereignisse fuer CSV.'}
+    $text=($Events | ConvertTo-Csv -NoTypeInformation -ErrorAction Stop) -join [Environment]::NewLine
+    Write-Ds213AtomicText $Path ($text+[Environment]::NewLine)
+}
 function Export-Ds213Recording($Data,[string]$Path,[switch]$Overwrite){
     $p=ConvertTo-Ds213Recording $Data
     Write-Ds213AtomicText $Path (ConvertTo-Json $p -Depth 4 -Compress) -Overwrite:$Overwrite

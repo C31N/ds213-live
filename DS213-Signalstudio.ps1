@@ -2,6 +2,7 @@
 param([string]$Path,[switch]$SelfTest,[switch]$CanSelfTest,[switch]$BafangCanSelfTest,[switch]$SourceSwitchSelfTest)
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName PresentationFramework,PresentationCore,WindowsBase
+. (Join-Path $PSScriptRoot 'DS213-Recording.ps1')
 . (Join-Path $PSScriptRoot 'DS213-Protocol.ps1')
 [xml]$x=Get-Content -LiteralPath (Join-Path $PSScriptRoot 'DS213-Signalstudio.xaml') -Raw
 $window=[Windows.Markup.XamlReader]::Load([Xml.XmlNodeReader]::new($x))
@@ -117,11 +118,11 @@ function Save-Frames([string]$file,[bool]$json){
  if(!$script:report){throw 'Keine Auswertung.'}
  if(Test-Path -LiteralPath $file){throw 'Zieldatei existiert bereits.'}
  if($json){
-  $stream=[IO.File]::Open($file,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write)
-  try{$writer=[IO.StreamWriter]::new($stream,[Text.UTF8Encoding]::new($false));try{$writer.Write(($script:report|ConvertTo-Json -Depth 8))}finally{$writer.Dispose()}}finally{$stream.Dispose()}
+  $text=$script:report|ConvertTo-Json -Depth 8 -ErrorAction Stop
+  Write-Ds213AtomicText $file $text
  }else{
   if(!$script:events.Count){throw 'Keine Frames.'}
-  $script:events|Export-Csv -LiteralPath $file -Encoding utf8 -NoTypeInformation -NoClobber
+  Export-Ds213ProtocolCsv $script:events $file
  }
 }
 $ui.OpenCapture.Add_Click({$dlg=[Microsoft.Win32.OpenFileDialog]::new();$dlg.Filter='Signalaufnahme (*.ds213rec;*.csv;*.buf)|*.ds213rec;*.csv;*.buf';if($dlg.ShowDialog($window)){try{Load-Signal $dlg.FileName}catch{$ui.Status.Text=$_.Exception.Message}}})

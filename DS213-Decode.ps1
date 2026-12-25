@@ -24,7 +24,7 @@ if($Protocol -in 'Uart','Can'){
     if($CsvPath){
        if(Test-Path -LiteralPath $CsvPath){throw 'CSV-Zieldatei existiert bereits.'}
        if(!$events.Count){throw 'Keine Ereignisse für CSV.'}
-       $events|Export-Csv -LiteralPath $CsvPath -NoTypeInformation -Encoding utf8 -NoClobber
+       Export-Ds213ProtocolCsv $events $CsvPath
     }
     $summary=if($Protocol -eq 'Can'){@(Get-Ds213CanSummary $events)}else{@(Get-Ds213UartBursts $events -GapBits $GapBits)}
     $report=New-Ds213ProtocolReport -Window $r -Protocol $Protocol -Channel $Channel -SamplesPerBit $step -SampleRateHz $SampleRateHz -Baud $Baud -Invert ([bool]$Invert) -DataBits $DataBits -Parity $Parity -StopBits $StopBits -GapBits $GapBits -AnalogLow $AnalogLow -AnalogHigh $AnalogHigh -Events $events -Summary @($summary)
@@ -47,6 +47,6 @@ switch($Protocol){
 if($CsvPath){
     if(Test-Path -LiteralPath $CsvPath){throw 'CSV-Zieldatei existiert bereits.'}
     if(!$events.Count){throw 'Keine Ereignisse für CSV.'}
-    $events|Export-Csv -LiteralPath $CsvPath -NoTypeInformation -Encoding utf8 -NoClobber
+    Export-Ds213ProtocolCsv $events $CsvPath
 }
 [ordered]@{Protocol=$Protocol;Count=$r.Count;IndexUnit='sample';Events=$events}|ConvertTo-Json -Depth 4

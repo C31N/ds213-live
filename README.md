@@ -145,6 +145,8 @@ Die ADC-Schwellen gelten ausschließlich für die synthetischen Testaufnahmen; e
 
 **Anzeige filtern:** Spur, gueltig/fehlerhaft, numerische CAN-ID (Hex) und ganze Hex-Datenbytes bzw. ein UART-Zeichen waehlen. `Filtern` anwenden; die Zaehlung zeigt sichtbare/gesamte Ereignisse. `Filter zuruecksetzen` zeigt wieder alle. Ungueltige Eingaben veraendern die vorherige Anzeige nicht. CSV und JSON enthalten immer die vollstaendige Auswertung einschliesslich aller Fehlerereignisse, unabhaengig vom Anzeigefilter.
 
+**Sicherer Export:** CSV- und JSON-Auswertungen werden im Zielordner zuerst vollstaendig geschrieben und danach unter dem gewaehlten Dateinamen veroeffentlicht. Bestehende Dateien werden nicht ueberschrieben. Bei einem normalen Schreib- oder Serialisierungsfehler entsteht keine teilweise Auswertungsdatei; fuer einen erneuten Export einen neuen Namen waehlen.
+
 **Reproduzierbare JSON-Auswertung:** Die Datei enthaelt SHA-256, Dateiname, Groesse und Format der
 verwendeten Aufnahme, alle tatsaechlich angewandten Parameter (Pegel, Bitzeit, UART-Rahmen, ADC-Schwellen)
 und vorhandene native Aufnahmeeinstellungen. Aenderungen an den Dekodierparametern leeren die alte Ansicht
