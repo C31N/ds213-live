@@ -4,7 +4,13 @@ if(-not ('Ds213.Protocol.Decoder' -as [type])){Add-Type -Path (Join-Path $PSScri
 function Get-Ds213BitSamples {
  param([double]$SamplesPerBit=0,[double]$SampleRateHz=0,[double]$Baud=0)
  if(![double]::IsFinite($SampleRateHz) -or $SampleRateHz -lt 0 -or ![double]::IsFinite($Baud) -or $Baud -lt 0){throw 'Abtastrate/Baudrate ungültig.'}
- if($Baud -gt 0){if($SampleRateHz -le 0 -or $SamplesPerBit -gt 0){throw 'Baudrate erfordert eine verifizierte Abtastrate; alternativ Samples/Bit eingeben.'};return $SampleRateHz/$Baud}
+ if(![double]::IsFinite($SamplesPerBit) -or $SamplesPerBit -lt 0){throw 'Samples/Bit ungueltig.'}
+ if($Baud -gt 0){
+  if($SampleRateHz -le 0 -or $SamplesPerBit -ne 0){throw 'Baudrate erfordert eine verifizierte Abtastrate; alternativ Samples/Bit eingeben.'}
+  $ratio=$SampleRateHz/$Baud
+  if(![double]::IsFinite($ratio) -or $ratio -le 0){throw 'Berechnete Samples/Bit ungueltig.'}
+  return $ratio
+ }
  if(![double]::IsFinite($SamplesPerBit) -or $SamplesPerBit -le 0){throw 'Bitte Samples/Bit angeben.'}
  return $SamplesPerBit
 }

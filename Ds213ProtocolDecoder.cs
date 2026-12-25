@@ -115,16 +115,18 @@ namespace Ds213.Protocol {
    if(dataBits<5||dataBits>9||stopBits<1||stopBits>2||!(parity=="None"||parity=="Even"||parity=="Odd")) throw new ArgumentException("UART-Format ungültig.");
    var events=new List<SignalEvent>();
    int parityBits=parity=="None"?0:1, span=1+dataBits+parityBits+stopBits;
-   int idle=Level(bits,0,invert)==1?1:0;
+   int idle=Level(bits,0,invert)==1?1:0; bool recovering=false;
    for(int i=1;i<bits.Length;i++){
     int x=Level(bits,i,invert);
     if(x==1){idle++;continue;}
     bool falling=Level(bits,i-1,invert)==1;
     int prior=idle; idle=0;
-    if(!falling||prior<Math.Max(2,(int)Math.Floor(.75*spb)))continue;
+    int idleNeeded=recovering?(int)Math.Ceiling(span*spb):Math.Max(2,(int)Math.Floor(.75*spb));
+    if(!falling||prior<idleNeeded)continue;
     int end=(int)Math.Ceiling(i+span*spb);
     if(end>bits.Length){events.Add(Event("UART",channel,"Partial",i,bits.Length,spb,sampleRate));break;}
     if(Level(bits,i+(int)Math.Floor(.5*spb),invert)!=0)continue; // short noise pulse
+    recovering=false; // only an observed full idle and a valid start may restore phase
     int value=0,ones=0;
     for(int k=0;k<dataBits;k++){int b=Level(bits,i+(int)Math.Floor((k+1.5)*spb),invert);value|=b<<k;ones+=b;}
     bool? parityOk=null;
@@ -138,8 +140,9 @@ namespace Ds213.Protocol {
     var e=Event("UART",channel,status,i,end,spb,sampleRate);e.ParityOk=parityOk;e.Valid=framing&&parityOk!=false;
     if(e.Valid){e.Value=value;e.DataHex=value.ToString(dataBits==9?"X3":"X2",CultureInfo.InvariantCulture);}
     events.Add(e);
-    // A malformed frame cannot establish the phase of a following byte.
-    if(!framing)break;
+    // After a framing error discard the rest of that frame and require
+    // a full-character observed idle before attempting another start.
+    if(!framing){recovering=true;i=end-1;idle=0;continue;}
     i=i+(int)Math.Floor((span-.5)*spb);
     idle=0;
     for(int k=i;k>=0 && Level(bits,k,invert)==1;k--)idle++; // observed stop/idle samples
