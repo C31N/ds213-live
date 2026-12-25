@@ -15,6 +15,7 @@ $tests=@(
     @{File='tests/BafangDlc.Tests.ps1'; Markers=@('DS213_BAFANG_CLASSIC_DLC_PROFILE_OK')},
     @{File='tests/LegacyUartRecovery.Tests.ps1'; Markers=@('DS213_LEGACY_UART_RECOVERY_OK')},
     @{File='DS213-Signalstudio.ps1'; Markers=@('DS213_SIGNALSTUDIO_UI_AND_EXPORT_OK','DS213_SIGNALSTUDIO_FILTERS_AND_FULL_EXPORT_OK','DS213_REPORT_PROVENANCE_AND_STALE_EXPORT_OK'); Args=@('-SelfTest')},
+    @{File='DS213-Signalstudio.ps1'; Markers=@('DS213_SOURCE_SWITCH_OK'); Args=@('-SourceSwitchSelfTest')},
     @{File='tests/Paired.Tests.ps1'; Markers=@('PAIRED_TRANSPORT_OK')},
     @{File='tests/Period.Tests.ps1'; Markers=@('DS213_PERIOD_HINT_OK')},
     @{File='tests/Series.Tests.ps1'; Markers=@('DS213_SERIES_FORMAT_OK')},

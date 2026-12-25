@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([string]$Path,[switch]$SelfTest,[switch]$CanSelfTest,[switch]$BafangCanSelfTest)
+param([string]$Path,[switch]$SelfTest,[switch]$CanSelfTest,[switch]$BafangCanSelfTest,[switch]$SourceSwitchSelfTest)
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName PresentationFramework,PresentationCore,WindowsBase
 . (Join-Path $PSScriptRoot 'DS213-Protocol.ps1')
@@ -12,11 +12,33 @@ function Clear-Result {
  $ui.FilterPanel.IsEnabled=$false;$ui.FilterInfo.Text='Anzeige: ungefiltert. Export enthaelt immer alle Ereignisse.'
  $ui.Summary.Text='Keine Dekodierung.';$ui.Details.Text='';$ui.Status.Text=''
 }
+function Update-SourceChannels {
+ $can=$ui.Protocol.SelectedIndex -eq 1
+ $available=@($false,$false,$false,$false,$false,$false,$false)
+ if($script:signal){
+  $c=$null -ne $script:signal.C -and $script:signal.C.Count -eq $script:signal.Count
+  $d=$null -ne $script:signal.D -and $script:signal.D.Count -eq $script:signal.Count
+  $a=$null -ne $script:signal.A -and $script:signal.A.Count -eq $script:signal.Count
+  $b=$null -ne $script:signal.B -and $script:signal.B.Count -eq $script:signal.Count
+  $available=@($c,$d,($c -and $d -and !$can),$a,$b,($a -and $b -and !$can),($a -and $b -and $can))
+ }
+ for($i=0;$i -lt $available.Count;$i++){$ui.Channel.Items[$i].IsEnabled=[bool]$available[$i]}
+ $enabled=@(0..6|Where-Object {$available[$_]})
+ $ui.Channel.IsEnabled=$enabled.Count -gt 0
+ if(!$enabled.Count){$ui.Channel.SelectedIndex=-1;return}
+ if($ui.Channel.SelectedIndex -notin $enabled){$ui.Channel.SelectedIndex=$enabled[0]}
+}
 function Load-Signal([string]$file){
  Clear-Result;Reset-FilterFields;$script:signal=$null;$ui.Decode.IsEnabled=$false;$ui.Estimate.IsEnabled=$false;$ui.SourceInfo.Text='Noch kein Signal geladen.'
+ # Capture-specific assumptions are not inherited from a previous file.
+ Update-SourceChannels
+ foreach($name in 'Samples','SampleRate','BaudRate','AnalogLow','AnalogHigh'){$ui[$name].Text=''}
+ $ui.Invert.IsChecked=$false;$ui.DataBits.SelectedIndex=3;$ui.Parity.SelectedIndex=0;$ui.Stops.SelectedIndex=0;$ui.BafangCan.IsChecked=$false
  $script:signal=Import-Ds213SignalWindow $file
+ Update-SourceChannels
  $ui.SourceInfo.Text=("{0} • {1} Samples • {2}" -f [IO.Path]::GetFileName($file),$script:signal.Count,$(if($script:signal.Format -ceq "ds213.raw-pair.v1"){"A/B Rohdaten"}elseif($script:signal.Format -ceq "ds213.raw-mixed.v1"){"A/B/C/D gemeinsam"}elseif($script:signal.Format -ceq "echo-csv-v1"){"ECHO CSV: C/D, A/B Rohcounts; Zeitbasis nur Beschriftung"}elseif($script:signal.Format -ceq "echo-buf-v1"){"ECHO BUF: C/D, A/B Rohcounts; Zeitbasis nicht verifiziert"}else{"C/D CSV"}))
- $ui.Decode.IsEnabled=$true;$ui.Estimate.IsEnabled=$true
+ $ui.Decode.IsEnabled=$ui.Channel.IsEnabled;$ui.Estimate.IsEnabled=$ui.Channel.IsEnabled
+ $ui.Status.Text='Neue Aufnahme: Bitzeit und ggf. ADC-Schwellen ausdruecklich einstellen.'
 }
 function Number([string]$s,[string]$name){
  if([string]::IsNullOrWhiteSpace($s)){return 0.0}
@@ -117,7 +139,7 @@ $ui.Estimate.Add_Click({
  }catch{$ui.Status.Text=$_.Exception.Message}
 })
 
-$ui.Protocol.Add_SelectionChanged({$can=$ui.Protocol.SelectedIndex -eq 1;$ui.UartOptions.Visibility=if($can){'Collapsed'}else{'Visible'};$ui.BafangCan.Visibility=if($can){'Visible'}else{'Collapsed'};if($can -and $ui.Channel.SelectedIndex -in 2,5){$ui.Channel.SelectedIndex=0};if(!$can -and $ui.Channel.SelectedIndex -eq 6){$ui.Channel.SelectedIndex=0};Reset-FilterFields;Clear-Result})
+$ui.Protocol.Add_SelectionChanged({$can=$ui.Protocol.SelectedIndex -eq 1;$ui.UartOptions.Visibility=if($can){'Collapsed'}else{'Visible'};$ui.BafangCan.Visibility=if($can){'Visible'}else{'Collapsed'};Update-SourceChannels;Reset-FilterFields;Clear-Result})
 $ui.Channel.Add_SelectionChanged({$ui.AnalogOptions.Visibility=if($ui.Channel.SelectedIndex -ge 3){'Visible'}else{'Collapsed'};Clear-Result})
 function Invalidate-Settings {
  if($script:report){
@@ -135,6 +157,7 @@ function Show-Export([bool]$json){
 }
 $ui.SaveCsv.Add_Click({Show-Export $false});$ui.SaveJson.Add_Click({Show-Export $true})
 $ui.ApplyFilter.Add_Click({Apply-ResultFilter});$ui.ResetFilter.Add_Click({Reset-FilterFields;Apply-ResultFilter})
+Update-SourceChannels
 if($Path){Load-Signal $Path}
 if($BafangCanSelfTest){
  if(!$Path){throw 'Bafang-Test benoetigt rekonstruierte CSV-Datei.'}
@@ -166,6 +189,53 @@ if($CanSelfTest){
  if($ui.Events.Items.Count -ne 1){throw 'CAN Filterreset fehlt.'}
  'DS213_SIGNALSTUDIO_CAN_UI_OK';return
 }
+if($SourceSwitchSelfTest){
+ $dir=Join-Path ([IO.Path]::GetTempPath()) ('ds213-source-'+[Guid]::NewGuid().ToString('N'));$null=New-Item -ItemType Directory -Path $dir
+ try {
+  $csv=Join-Path $dir 'digital.csv';[IO.File]::WriteAllLines($csv,@('sample_index,c_logic,d_logic')+@(0..63|ForEach-Object {"$_,1,1"}))
+  $buf=Join-Path $dir 'mixed.buf';[IO.File]::WriteAllBytes($buf,[byte[]]::new(0x4200))
+  $testRate='16'
+  . (Join-Path $PSScriptRoot 'DS213-Recording.ps1')
+   $nativePath=Join-Path $dir 'analog96.ds213rec'
+   $bits=@(1,1,0,0,1,1,0,1,0,0,1,1,1)
+   $raw=[byte[]]@(foreach($bit in $bits){for($k=0;$k -lt 16;$k++){if($bit){235}else{150}}})
+   $native=ConvertTo-Ds213Recording @{Format='ds213.raw-pair.v1';Origin='demo';ReceivedUtc=[datetime]::UtcNow.ToString('O');Publication=1;Count=$raw.Count;TimebaseIndex=0;RangeA=4;RangeB=4;CouplingA=1;CouplingB=1;PositionA=100;PositionB=100;A=$raw;B=$raw}
+  Export-Ds213Recording $native $nativePath
+  Load-Signal $csv
+  $ui.Channel.SelectedIndex=1;$ui.Samples.Text='8';$ui.SampleRate.Text='8000';$ui.BaudRate.Text='1000';$ui.AnalogLow.Text='110';$ui.AnalogHigh.Text='140';$ui.Invert.IsChecked=$true;$ui.DataBits.SelectedIndex=0;$ui.Parity.SelectedIndex=1;$ui.Stops.SelectedIndex=1;$ui.BafangCan.IsChecked=$true
+  Load-Signal $nativePath
+  if($ui.Channel.SelectedIndex -ne 3){throw ('NATIVE_AUTO_A_MISSING index='+$ui.Channel.SelectedIndex)}
+  if($ui.Channel.Items[0].IsEnabled -or $ui.Channel.Items[1].IsEnabled -or $ui.Channel.Items[2].IsEnabled -or !$ui.Channel.Items[3].IsEnabled -or !$ui.Channel.Items[4].IsEnabled){throw 'NATIVE_CHANNEL_AVAILABILITY_WRONG'}
+  foreach($n in 'Samples','SampleRate','BaudRate','AnalogLow','AnalogHigh'){if($ui[$n].Text){throw ('STALE_SOURCE_SETTING '+$n)}}
+  if($ui.Invert.IsChecked -or $ui.SaveJson.IsEnabled -or $ui.DataBits.SelectedIndex -ne 3 -or $ui.Parity.SelectedIndex -ne 0 -or $ui.Stops.SelectedIndex -ne 0 -or $ui.BafangCan.IsChecked){throw 'STALE_SOURCE_RESULT'}
+  Decode-Signal;if($script:report -or $ui.SaveJson.IsEnabled){throw 'UNCONFIRMED_DECODE'}
+  $ui.Samples.Text=$testRate;$ui.AnalogLow.Text='175';$ui.AnalogHigh.Text='215';Decode-Signal
+  if(!$script:report -or $script:report.SampleRateHz -or $script:report.Events.Count -ne 1 -or $script:report.Events[0].DataHex -ne '96' -or !$script:report.Events[0].Valid){throw ('SYNTHETIC_CAPTURE_DECODE_FAILED '+$ui.Status.Text)}
+  $ui.Protocol.SelectedIndex=1
+  if($ui.Channel.Items[2].IsEnabled -or $ui.Channel.Items[5].IsEnabled -or !$ui.Channel.Items[6].IsEnabled -or $ui.Channel.SelectedIndex -ne 3){throw 'CAN_CHANNEL_AVAILABILITY_WRONG'}
+  Load-Signal $csv
+  if($ui.Channel.SelectedIndex -ne 0 -or $ui.Channel.Items[3].IsEnabled -or $ui.Channel.Items[6].IsEnabled -or !$ui.Channel.Items[1].IsEnabled){throw 'DIGITAL_CHANNEL_AVAILABILITY_WRONG'}
+  Load-Signal $buf
+  if($ui.Channel.SelectedIndex -ne 0 -or !$ui.Channel.Items[3].IsEnabled -or !$ui.Channel.Items[6].IsEnabled){throw 'MIXED_CHANNEL_AVAILABILITY_WRONG'}
+  $ui.Protocol.SelectedIndex=0
+  if(!$ui.Channel.Items[2].IsEnabled -or !$ui.Channel.Items[5].IsEnabled -or $ui.Channel.Items[6].IsEnabled){throw 'UART_CHANNEL_AVAILABILITY_WRONG'}
+  if($Path){
+   $before=(Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash
+   Load-Signal $Path
+   if($script:signal.Format -ne 'ds213.raw-mixed.v1' -or $ui.Channel.SelectedIndex -ne 0 -or !$ui.Channel.Items[3].IsEnabled){throw 'SAVED_MIXED_CAPTURE_NOT_AVAILABLE'}
+   $ui.Channel.SelectedIndex=3;$ui.Samples.Text='15.5';$ui.AnalogLow.Text='175';$ui.AnalogHigh.Text='215';Decode-Signal
+   if(!$script:report -or $script:report.SampleRateHz -or $script:report.Events.Count -ne 1 -or $script:report.Events[0].DataHex -ne '96' -or !$script:report.Events[0].Valid -or $before -ne (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash){throw 'SAVED_REAL_CAPTURE_NOT_VERIFIED'}
+   'DS213_SOURCE_SWITCH_SAVED_REAL_CAPTURE_OK'
+  }
+  $bad=Join-Path $dir 'bad.csv';[IO.File]::WriteAllText($bad,'bad')
+  try {Load-Signal $bad}catch{}
+  if($script:signal -or $ui.Channel.IsEnabled -or $ui.Decode.IsEnabled -or $ui.Estimate.IsEnabled -or $ui.SaveJson.IsEnabled){throw 'FAILED_IMPORT_LEFT_CONTROLS_ENABLED'}
+  'DS213_SOURCE_SWITCH_OK';return
+ } finally {
+  $actual=Get-Item -LiteralPath $dir;$root=Get-Item -LiteralPath ([IO.Path]::GetTempPath())
+  if($actual.Parent.FullName -eq $root.FullName -and $actual.Name -match '^ds213-source-[0-9a-f]{32}$'){Remove-Item -LiteralPath $actual.FullName -Recurse -Force}
+ }
+}
 if($SelfTest){
  $dir=Join-Path ([IO.Path]::GetTempPath()) ('ds213-signal-'+[Guid]::NewGuid().ToString('N'));$null=New-Item -ItemType Directory -Path $dir
  try{
@@ -173,7 +243,7 @@ if($SelfTest){
   $c=@(1,1,0,1,0,1,0,0,1,0,1,1,1);$d=@(1,1,0,0,1,0,1,1,0,1,0,1,1)
   for($i=0;$i -lt $c.Count;$i++){for($k=0;$k -lt 8;$k++){$lines.Add("$row,$($c[$i]),$($d[$i])");$row++}}
   [IO.File]::WriteAllLines($csv,$lines)
-  Load-Signal $csv;$ui.Channel.SelectedIndex=2;Decode-Signal
+  Load-Signal $csv;$ui.Channel.SelectedIndex=2;$ui.Samples.Text='8';Decode-Signal
   if($script:events.Count -ne 2 -or @($script:events|Where-Object {!$_.Valid}).Count -or ($script:events.Channel -join ',') -ne 'C,D'){throw ('Signalstudio UART beide Spuren fehlgeschlagen: '+$ui.Status.Text)}
   if($script:events[0].DataHex -ne 'A5' -or $script:events[1].DataHex -ne '5A'){throw 'Signalstudio UART Werte falsch.'}
   $ui.SampleRate.Text='8000';Decode-Signal
@@ -207,7 +277,7 @@ if($SelfTest){
   $analog=Join-Path $dir 'analog.ds213rec'
   $native=ConvertTo-Ds213Recording @{Format='ds213.raw-pair.v1';Origin='demo';ReceivedUtc=[datetime]::UtcNow.ToString('O');Publication=1;Count=$raw.Count;TimebaseIndex=0;RangeA=4;RangeB=4;CouplingA=1;CouplingB=1;PositionA=100;PositionB=100;A=$raw;B=$raw}
   Export-Ds213Recording $native $analog
-  Load-Signal $analog;$ui.Channel.SelectedIndex=3;$ui.AnalogLow.Text='110';$ui.AnalogHigh.Text='140';Decode-Signal
+  Load-Signal $analog;$ui.Channel.SelectedIndex=3;$ui.Samples.Text='8';$ui.AnalogLow.Text='110';$ui.AnalogHigh.Text='140';Decode-Signal
   if($script:events.Count -ne 1 -or !$script:events[0].Valid -or $script:events[0].DataHex -ne 'A5'){throw 'Analogdecoder in GUI fehlt.'}
   if($script:report.Parameters.AnalogLow -ne 110 -or $script:report.Parameters.AnalogHigh -ne 140 -or $script:report.NativeSettings.Origin -ne 'demo' -or $script:report.NativeSettings.RangeA -ne 4 -or $script:report.Source.Format -ne 'ds213.raw-pair.v1'){throw 'Analoge Aufnahmemetadaten fehlen.'}
   $ui.AnalogHigh.Text='141'

@@ -23,7 +23,7 @@
     <WrapPanel>
      <TextBlock Text="Protokoll" Margin="0,5,8,0"/><ComboBox Name="Protocol" SelectedIndex="0" Width="135"><ComboBoxItem Content="UART"/><ComboBoxItem Content="CAN 2.0"/></ComboBox>
      <TextBlock Text="Logikspur" Margin="0,5,8,0"/><ComboBox Name="Channel" SelectedIndex="0" Width="110"><ComboBoxItem Content="C"/><ComboBoxItem Content="D"/><ComboBoxItem Content="C + D"/><ComboBoxItem Content="A (ADC)"/><ComboBoxItem Content="B (ADC)"/><ComboBoxItem Content="A + B (ADC)"/><ComboBoxItem Content="A-B (Diff.)"/></ComboBox>
-     <TextBlock Text="Samples/Bit" Margin="0,5,8,0"/><TextBox Name="Samples" Text="8" Width="72"/>
+     <TextBlock Text="Samples/Bit" Margin="0,5,8,0"/><TextBox Name="Samples" Text="" Width="72"/>
      <CheckBox Name="Invert" Content="Invertieren" Foreground="#E8F0FB" Margin="0,5,10,0"/>
     </WrapPanel>
     <CheckBox Name="BafangCan" Visibility="Collapsed" Content="Bafang M500/M600: empirisches CAN-Telemetrieprofil" Foreground="#E8F0FB" Margin="0,2,10,7"/>
@@ -41,7 +41,7 @@
      <TextBlock Text="hoch" Margin="0,5,8,0"/><TextBox Name="AnalogHigh" Width="65"/>
      <TextBlock Text="Rohcounts, keine Volt; sichere DC-Aufnahme nötig." Foreground="#A8B9D2" Margin="0,5,0,0"/>
     </WrapPanel>
-    <TextBlock Name="Hint" Text="Ohne bestätigte Abtastrate: nur Sampleindizes, keine absoluten Zeiten. Für Baudrate Samples/Bit leeren." TextWrapping="Wrap" Foreground="#A8B9D2"/>
+    <TextBlock Name="Hint" Text="Bei jeder Aufnahme Bitzeit neu angeben oder schätzen. Abtastrate nur bestätigt eintragen; sonst nur Sampleindizes." TextWrapping="Wrap" Foreground="#A8B9D2"/>
    </StackPanel>
   </Border>
   <StackPanel Grid.Row="2" Margin="0,0,0,8">
