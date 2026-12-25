@@ -33,12 +33,16 @@ function Import-Ds213SignalWindow {
    $hash=[Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($lock)).ToLowerInvariant()
    if($file.Extension -ieq '.csv'){
       $data=[Ds213.Protocol.Decoder]::ImportCsv($file.FullName)
-      $rec=[pscustomobject]@{Format='digital-csv';Count=$data.Count;C=$data.C;D=$data.D}
+      if($null -ne $data.FirmwareCsvHeader){
+       $rec=[pscustomobject]@{Format='echo-csv-v1';Count=$data.Count;A=$data.A;B=$data.B;C=$data.C;D=$data.D;FirmwareCsvHeader=$data.FirmwareCsvHeader}
+      }else{$rec=[pscustomobject]@{Format='digital-csv';Count=$data.Count;C=$data.C;D=$data.D}}
    }else{
       . (Join-Path $PSScriptRoot 'DS213-Recording.ps1')
       $rec=Import-Ds213Recording $file.FullName
    }
-   $rec|Add-Member -NotePropertyName Source -NotePropertyValue ([pscustomobject]@{FileName=$file.Name;Sha256=$hash;Bytes=$lock.Length;Format=$rec.Format})
+   $source=[ordered]@{FileName=$file.Name;Sha256=$hash;Bytes=$lock.Length;Format=$rec.Format}
+   if($rec.Format -ceq 'echo-csv-v1'){$source.FirmwareCsvHeader=$rec.FirmwareCsvHeader}
+   $rec|Add-Member -NotePropertyName Source -NotePropertyValue ([pscustomobject]$source)
    return $rec
  }finally{$lock.Dispose()}
 }

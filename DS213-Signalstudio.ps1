@@ -15,7 +15,7 @@ function Clear-Result {
 function Load-Signal([string]$file){
  Clear-Result;Reset-FilterFields;$script:signal=$null;$ui.Decode.IsEnabled=$false;$ui.Estimate.IsEnabled=$false;$ui.SourceInfo.Text='Noch kein Signal geladen.'
  $script:signal=Import-Ds213SignalWindow $file
- $ui.SourceInfo.Text=("{0} • {1} Samples • {2}" -f [IO.Path]::GetFileName($file),$script:signal.Count,$(if($script:signal.Format -ceq "ds213.raw-pair.v1"){"A/B Rohdaten"}elseif($script:signal.Format -ceq "ds213.raw-mixed.v1"){"A/B/C/D gemeinsam"}else{"C/D CSV"}))
+ $ui.SourceInfo.Text=("{0} • {1} Samples • {2}" -f [IO.Path]::GetFileName($file),$script:signal.Count,$(if($script:signal.Format -ceq "ds213.raw-pair.v1"){"A/B Rohdaten"}elseif($script:signal.Format -ceq "ds213.raw-mixed.v1"){"A/B/C/D gemeinsam"}elseif($script:signal.Format -ceq "echo-csv-v1"){"ECHO CSV: C/D, A/B Rohcounts; Zeitbasis nur Beschriftung"}else{"C/D CSV"}))
  $ui.Decode.IsEnabled=$true;$ui.Estimate.IsEnabled=$true
 }
 function Number([string]$s,[string]$name){

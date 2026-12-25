@@ -203,3 +203,19 @@ Die CAN-Tabelle und JSON/CSV trennen den rohen 4-Bit-DLC (`Dlc`) von der tatsäc
 ### Legacy UART 8N1 Kompatibilitaet
 
 Sowohl der alte Analyse-Dialog als auch CLI Uart8N1 nutzen dieselbe gepraefte UART-Wiederherstellung wie Signalstudio. Nach fehlerhaftem Stoppbit wird erst bei vollstaendig beobachteter Ruhephase neu synchronisiert; das alte Ausgabeformat Start, Status, Byte bleibt bestehen. Synthetische GUI-, CSV- und CLI-Tests auf beiden C/D-Spuren. Keine Geraetemessung.
+
+### DS213-ECHO CSV direkt einlesen (offline)
+
+Das Signalstudio erkennt jetzt das CSV-Speicherformat der lokalen
+DS213-ECHO-Firmware (SaveCsv: 4096 Proben mit vier Spuren, CRLF und optionaler
+Nullauffüllung auf 4096-Byte-Sektoren). Grundlage ist der mitgelieferte
+Quellstand `Program/PUBLIC/File.c`, Funktion `SaveCsv`, der auf APP V1.27
+basiert. Andere Firmwareversionen sind nicht automatisch kompatibel.
+Direkt im Signalstudio die gespeicherte CSV auswählen; C/D mit bekanntem
+Samples/Bit dekodieren. Die Rohcounts A/B und der ursprüngliche Firmwarekopf
+bleiben beim Import erhalten; keine Kalibrierung, Abtastrate oder Zeitwerte
+aus dem Zeitbasistext abgeleitet. A/B-Analog- und A-B-Differenzdecoder bleiben
+für native Aufnahmen mit bestätigten Geräteeinstellungen reserviert.
+Die Originaldatei bleibt unverändert. Beschädigte, abgeschnittene, überzählige
+oder inkonsistente Fenster werden vollständig abgelehnt. Kein Live-USB,
+keine physische Bafang-Aufnahme, keine Firmwareänderung.

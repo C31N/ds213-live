@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.IO;
+using System.Text;
 
 namespace Ds213.Protocol {
  public sealed class SignalEvent {
@@ -38,6 +39,9 @@ namespace Ds213.Protocol {
   public double MeanResidualSamples {get;set;}
  }
  public sealed class LogicCapture {
+  public byte[] A {get;set;}
+  public byte[] B {get;set;}
+  public string FirmwareCsvHeader {get;set;}
   public byte[] C {get;set;}
   public byte[] D {get;set;}
   public int Count {get{return C.Length;}}
@@ -48,7 +52,9 @@ namespace Ds213.Protocol {
    if(!info.Exists||info.Length>64L*1024*1024)throw new ArgumentException("CSV fehlt oder ist größer als 64 MiB.");
    var c=new List<byte>();var d=new List<byte>();
    using(var reader=new StreamReader(info.FullName)){
-    string header=reader.ReadLine();bool mixed=header=="sample_index,a_adc_count,b_adc_count,c_logic,d_logic";
+    string header=reader.ReadLine();
+    if(header!=null && header.StartsWith("CH_A",StringComparison.Ordinal))return ImportEchoCsv(info.FullName);
+    bool mixed=header=="sample_index,a_adc_count,b_adc_count,c_logic,d_logic";
     if(!mixed && header!="sample_index,c_logic,d_logic")throw new ArgumentException("CSV-Kopf: sample_index,c_logic,d_logic (oder DS213-Mischformat).");
     string line;int row=0;
     while((line=reader.ReadLine())!=null){
@@ -63,6 +69,48 @@ namespace Ds213.Protocol {
    }
    if(c.Count<2)throw new ArgumentException("CSV enthält zu wenige Samples.");
    return new LogicCapture{C=c.ToArray(),D=d.ToArray()};
+  }
+  // DS213_ECHO-compatible SaveCsv layout, as emitted by the supplied local
+  // File.c: one header, 4096 full samples, four zero-padded numeric columns
+  // plus a trailing comma, CRLF and optional zero padding to a 4 KiB sector.
+  static LogicCapture ImportEchoCsv(string path){
+   var info=new FileInfo(path);
+   if(info.Length>128*1024)throw new ArgumentException("ECHO CSV ist zu gross.");
+   byte[] raw=File.ReadAllBytes(path);
+   if(raw.Length!=info.Length||raw.Any(x=>x>127))throw new ArgumentException("ECHO CSV: kein vollstaendiges ASCII-Fenster.");
+   int end=raw.Length;while(end>0&&raw[end-1]==0)end--;
+   if(raw.Length-end>4095||(end<raw.Length&&raw.Length%4096!=0))throw new ArgumentException("ECHO CSV: ungueltige Sektorauffuellung.");
+   if(raw.Take(end).Any(x=>x==0))throw new ArgumentException("ECHO CSV: Nullbyte im Datenbereich.");
+   string[] lines=Encoding.ASCII.GetString(raw,0,end).Split(new[]{"\r\n"},StringSplitOptions.None);
+   if((lines.Length!=4098&&lines.Length!=4099)||lines.Skip(4097).Any(x=>x!=""))
+    throw new ArgumentException("ECHO CSV: exakt 4096 vollstaendige Proben plus Zeilenende erforderlich.");
+   string[] h=lines[0].Split(',');
+   string[] bases={" 1S  ","500mS","200mS","100mS","50mS ","20mS ","10mS "," 5mS "," 2mS "," 1mS ","500uS","200uS","100uS","50uS ","20uS ","10uS "," 5uS "," 2uS "," 1uS ","500nS","200nS","100nS"};
+   if(h.Length!=5||!EchoHeaderChannel(h[0],"CH_A")||!EchoHeaderChannel(h[1],"CH_B")
+       ||h[2]!="CH_C"||h[3]!="CH_D"||h[4].Length!=12||!h[4].StartsWith("T_BASE ",StringComparison.Ordinal)||!bases.Contains(h[4].Substring(7)))
+    throw new ArgumentException("ECHO CSV: unbekannter Firmware-Kopf.");
+   var result=new LogicCapture{A=new byte[4096],B=new byte[4096],C=new byte[4096],D=new byte[4096],FirmwareCsvHeader=lines[0]};
+   for(int i=0;i<4096;i++){
+    string[] f=lines[i+1].Split(',');
+    byte a,b;
+    if(f.Length!=5||f[4]!=""||!EchoByte(f[0],out a)||!EchoByte(f[1],out b)
+       ||(f[2]!="000"&&f[2]!="001")||(f[3]!="000"&&f[3]!="001"))
+     throw new ArgumentException("ECHO CSV: ungueltige Datenzeile "+(i+1));
+    result.A[i]=a;result.B[i]=b;result.C[i]=(byte)(f[2][2]-'0');result.D[i]=(byte)(f[3][2]-'0');
+   }
+   return result;
+  }
+  static bool EchoByte(string value,out byte result){
+   result=0;
+   return value.Length==3&&value.All(c=>c>='0'&&c<='9')&&byte.TryParse(value,NumberStyles.None,CultureInfo.InvariantCulture,out result);
+  }
+  static bool EchoHeaderChannel(string value,string prefix){
+   if(value.Length!=12||!value.StartsWith(prefix,StringComparison.Ordinal))return false;
+   string coupling=value.Substring(4,4),range=value.Substring(8,4);
+   string[] normal={"10mV","20mV","50mV","0.1V","0.2V","0.5V"," 1V "," 2V "," 5V ","10V "};
+   string[] times10={"0.1V","0.2V","0.5V"," 1V "," 2V "," 5V ","10V ","20V ","50V ","100V"};
+   if(coupling==" DC@"||coupling==" AC@")return times10.Contains(range);
+   return (coupling==" -- "||coupling=="!!DC"||coupling=="!!AC")&&normal.Contains(range);
   }
   static void Validate(byte[] bits,double spb,double sampleRate,double minimum) {
    if(bits==null || bits.Length<2 || bits.Length>2000000 || bits.Any(x=>x>1)) throw new ArgumentException("Ungültige Logikspur (2 bis 2.000.000 Samples, nur 0/1).");
