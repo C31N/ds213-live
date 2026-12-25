@@ -83,6 +83,7 @@ function Decode-Signal {
   if($protocol -eq 'Can' -and [bool]$ui.BafangCan.IsChecked){
     $app=Get-Ds213BafangCanTelemetry $script:events; $script:report.Application=$app
     $ui.Details.Text+=' | Bafang: '+$app.DecodedCount+' interpretierte Telemetrieframes (experimentell). JSON enthaelt alle Zuordnungen.'
+    if($app.CandidateCount -gt 0){$ui.Details.Text+=(" | {0} Hoch-DLC-Kandidaten, Bedeutung unbestaetigt (separat im JSON)." -f $app.CandidateCount)}
     $last=@($app.Rows|Where-Object {$_.Telemetry.Kind -eq 'ControllerStatus'})|Select-Object -Last 1
     if($last){$t=$last.Telemetry;$ui.Details.Text+=(' | zuletzt: {0:F2} km/h; {1:F2} V; Strom-Rohwert {2}.' -f $t.SpeedKmh,$t.VoltageV,$t.CurrentRaw)}
   }
@@ -138,7 +139,11 @@ if($Path){Load-Signal $Path}
 if($BafangCanSelfTest){
  if(!$Path){throw 'Bafang-Test benoetigt rekonstruierte CSV-Datei.'}
  $ui.Protocol.SelectedIndex=1;$ui.BafangCan.IsChecked=$true;$ui.Samples.Text='8';Decode-Signal
- if(!$script:report -or $script:report.Application.DecodedCount -ne 1 -or $script:report.Application.Rows[0].Telemetry.VoltageV -ne 53.46 -or $ui.Details.Text -notmatch 'Bafang: 1'){throw ('Bafang GUI fehlgeschlagen: '+$ui.Status.Text)}
+ if(!$script:report){throw ('Bafang GUI fehlgeschlagen: '+$ui.Status.Text)}
+ $app=$script:report.Application
+ if($script:events[0].Dlc -gt 8){
+  if($app.DecodedCount -ne 0 -or $app.CandidateCount -ne 1 -or $app.CandidateRows[0].HypotheticalTelemetry.VoltageV -ne 53.46 -or $ui.Details.Text -notmatch 'Hoch-DLC-Kandidaten' -or $ui.Details.Text -match 'zuletzt:'){throw 'Hoch-DLC-Kandidat falsch angezeigt.'}
+ }elseif($app.DecodedCount -ne 1 -or $app.Rows[0].Telemetry.VoltageV -ne 53.46 -or $ui.Details.Text -notmatch 'Bafang: 1'){throw ('Bafang GUI fehlgeschlagen: '+$ui.Status.Text)}
  $ui.BafangCan.IsChecked=$false
  if($script:report -or $ui.SaveJson.IsEnabled){throw 'Bafang Profilwechsel laesst alte Auswertung exportierbar.'}
  Decode-Signal
