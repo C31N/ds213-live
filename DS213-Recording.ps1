@@ -144,14 +144,22 @@ function Get-Ds213ComparisonCursor {
     if($Index -lt 0 -or $Index -ge $Primary.Count){throw 'Vergleichsindex außerhalb der Aufnahme.'}
     $overlap=Get-Ds213Overlap -Count $Primary.Count -Shift $Shift
     if($Index -lt $overlap.First -or $Index -gt $overlap.Last){
-        return [pscustomobject]@{Index=$Index;ReferenceIndex=$null;HasReference=$false;A=$null;B=$null}
+        $result=[ordered]@{Index=$Index;ReferenceIndex=$null;HasReference=$false;A=$null;B=$null}
+        if($Primary.Format -ceq 'ds213.raw-mixed.v1'){foreach($k in 'C','D'){$result[$k+'Primary']=$null;$result[$k+'Reference']=$null;$result[$k+'Matches']=$null}}
+        return [pscustomobject]$result
     }
     $j=$Index-$Shift
-    [pscustomobject]@{
-        Index=$Index;ReferenceIndex=$j;HasReference=$true
+    $result=[ordered]@{Index=$Index;ReferenceIndex=$j;HasReference=$true;
         A=([int]$Primary.A[$Index]-[int]$Reference.A[$j])
         B=([int]$Primary.B[$Index]-[int]$Reference.B[$j])
     }
+    if($Primary.Format -ceq 'ds213.raw-mixed.v1'){
+        foreach($k in 'C','D'){
+            $result[$k+'Primary']=[int]$Primary.$k[$Index];$result[$k+'Reference']=[int]$Reference.$k[$j]
+            $result[$k+'Matches']=$result[$k+'Primary'] -eq $result[$k+'Reference']
+        }
+    }
+    [pscustomobject]$result
 }
 
 function Get-Ds213PeriodHint([byte[]]$Values,[int]$Start,[int]$End){

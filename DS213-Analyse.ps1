@@ -131,6 +131,17 @@ function Add-DigitalTraces($Canvas,$Data,[int]$From,[int]$To,[switch]$Dashed,[in
         $k=if($lane){'D'}else{'C'}
         $brush=if($lane){[Windows.Media.Brushes]::Orchid}else{[Windows.Media.Brushes]::LightGreen}
         $base=$Canvas.ActualHeight*(0.84+0.12*$lane); $height=[Math]::Min(17.0,$Canvas.ActualHeight*0.09)
+        if($f -eq $t){
+            $dot=[Windows.Shapes.Ellipse]::new();$dot.Fill=$brush;$dot.Width=5;$dot.Height=5;$dot.Opacity=if($Dashed){0.55}else{1.0}
+            [Windows.Controls.Canvas]::SetLeft($dot,1+$dx*($f-$From)-2.5)
+            [Windows.Controls.Canvas]::SetTop($dot,$base-$height*[int]$Data.$k[$f-$Shift]-2.5)
+            $null=$Canvas.Children.Add($dot)
+            if(!$Dashed){
+                $label=[Windows.Controls.TextBlock]::new();$label.Text=$k;$label.Foreground=$brush;$label.FontWeight='Bold';$label.Background=[Windows.Media.Brushes]::Black
+                [Windows.Controls.Canvas]::SetLeft($label,5);[Windows.Controls.Canvas]::SetTop($label,$base-$height);$null=$Canvas.Children.Add($label)
+            }
+            continue
+        }
         $line=[Windows.Shapes.Polyline]::new()
         $line.Stroke=$brush; $line.StrokeThickness=if($Dashed){1.0}else{2.0}
         if($Dashed){$line.Opacity=0.55;$line.StrokeDashArray=[Windows.Media.DoubleCollection]::Parse('4,3')}
@@ -282,9 +293,12 @@ function Update-Reading {
         $d2=Get-Ds213ComparisonCursor $script:rec $script:ref $b -Shift $shift
         function Cursor-Text($d) {
             if(!$d.HasReference){return ('#{0} / Ref — · keine Differenz' -f $d.Index)}
-            '#{0} / Ref #{1} · A {2:+0;-0;0} / B {3:+0;-0;0}' -f $d.Index,$d.ReferenceIndex,$d.A,$d.B
+            $text='#{0} / Ref #{1} · A {2:+0;-0;0} / B {3:+0;-0;0}' -f $d.Index,$d.ReferenceIndex,$d.A,$d.B
+            if($null -ne $d.CMatches){foreach($k in 'C','D'){$text+=' | {0} {1}/{2} {3}' -f $k,$d.($k+'Primary'),$d.($k+'Reference'),$(if($d.($k+'Matches')){'gleich'}else{'abweichend'})}}
+            $text
         }
-        $ui.CompareReading.Text=('ADC-Differenz · C1 {0}  |  C2 {1}' -f (Cursor-Text $d1),(Cursor-Text $d2))
+        $label=if($script:rec.Format -ceq 'ds213.raw-mixed.v1'){'ADC-Differenz + Logik (Haupt/Ref)'}else{'ADC-Differenz'}
+        $ui.CompareReading.Text=('{0} · C1 {1}  |  C2 {2}' -f $label,(Cursor-Text $d1),(Cursor-Text $d2))
     }
     Draw
 }
@@ -515,6 +529,27 @@ if($SelfTest){
         $window.Close()
         'DS213_MIXED_ANALYSE_SELFTEST_OK'
         return
+    }
+    if($ReferencePath -and ($script:rec.Format -ceq 'ds213.raw-mixed.v1' -or $script:ref.Format -ceq 'ds213.raw-mixed.v1')){
+        $shouldOverlay=(Get-Ds213Comparison $script:rec $script:ref).CanOverlay
+        if($shouldOverlay){
+            if($ui.Plot.Children.Count -ne 32 -or $ui.RefPlot.Visibility -ne 'Collapsed'){throw 'Mixed overlay not displayed'}
+            $ui.CursorA.Value=12;$ui.CursorB.Value=13
+            $diff=Get-Ds213ComparisonCursor $script:rec $script:ref 12
+            foreach($k in 'C','D'){
+                $expected='{0} {1}/{2} {3}' -f $k,$diff.($k+'Primary'),$diff.($k+'Reference'),$(if($diff.($k+'Matches')){'gleich'}else{'abweichend'})
+                if(!$ui.CompareReading.Text.Contains($expected)){throw 'Digital cursor comparison missing'}
+            }
+            $ui.ShiftBox.Value=$ui.ShiftBox.Maximum
+            $window.UpdateLayout()
+            if(@($ui.Plot.Children | Where-Object {$_ -is [Windows.Shapes.Ellipse]}).Count -ne 4 -or $ui.CompareReading.Text -notmatch 'keine Differenz'){throw 'Mixed single-point overlap or no-overlap cursor wrong'}
+            $ui.ShiftReset.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+            if($ui.ShiftBox.Value -ne 0){throw 'Mixed shift reset failed'}
+        }else{
+            $expected=if($script:ref.Format -ceq 'ds213.raw-mixed.v1'){26}else{22}
+            if($ui.RefPlot.Visibility -ne 'Visible' -or $ui.RefPlot.Children.Count -ne $expected -or $ui.CompareReading.Visibility -ne 'Collapsed'){throw 'Mixed incompatible reference incorrectly combined'}
+        }
+        $window.Close();'DS213_MIXED_REFERENCE_SELFTEST_OK';return
     }
     if($ReferencePath){
         $shouldOverlay=(Get-Ds213Comparison $script:rec (Import-Ds213Recording $ReferencePath)).CanOverlay

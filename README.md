@@ -235,3 +235,5 @@ Spannung und Herkunft werden nicht aus dem unversionierten Format abgeleitet.
 Dateien anderer Firmwareversionen koennen abweichen; ein bestandener
 Strukturtest bestaetigt nicht die Geraeteherkunft. Keine Analogdekodierung
 ohne nachgewiesene native Einstellungen, kein USB-Zugriff, kein Schreiben.
+
+In der Offline-Analyse zeigt der Referenzvergleich bei einer Mischaufnahme zusätzlich die C/D-Logikwerte am Haupt- und am jeweils verschobenen Referenzindex mit `gleich` oder `abweichend`. Bei fehlender Überlappung bleibt die Differenz leer; ein einzelner gemeinsamer Punkt wird auch auf C/D markiert. Unpassende Formate oder Einstellungen erscheinen weiterhin getrennt. Es wird keine digitale Spur aus A/B abgeleitet und keine absolute Zeitkalibrierung behauptet.
