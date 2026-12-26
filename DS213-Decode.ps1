@@ -21,15 +21,16 @@ $r=Import-Ds213SignalWindow $Path
 if($Protocol -in 'Uart','Can'){
     $step=Get-Ds213BitSamples -SamplesPerBit $SamplesPerBit -SampleRateHz $SampleRateHz -Baud $Baud
     $events=@(Read-Ds213SignalWindow -Window $r -Protocol $Protocol -Channel $Channel -SamplesPerBit $step -SampleRateHz $SampleRateHz -DataBits $DataBits -Parity $Parity -StopBits $StopBits -Invert:$Invert -AnalogLow $AnalogLow -AnalogHigh $AnalogHigh)
+    $summary=if($Protocol -eq 'Can'){@(Get-Ds213CanSummary $events)}else{@(Get-Ds213UartBursts $events -GapBits $GapBits)}
+    $report=New-Ds213ProtocolReport -Window $r -Protocol $Protocol -Channel $Channel -SamplesPerBit $step -SampleRateHz $SampleRateHz -Baud $Baud -Invert ([bool]$Invert) -DataBits $DataBits -Parity $Parity -StopBits $StopBits -GapBits $GapBits -AnalogLow $AnalogLow -AnalogHigh $AnalogHigh -Events $events -Summary @($summary)
+    if($BafangCan){$report.Application=Get-Ds213BafangCanTelemetry $events}
+    $json=$report|ConvertTo-Json -Depth 8 -ErrorAction Stop
     if($CsvPath){
        if(Test-Path -LiteralPath $CsvPath){throw 'CSV-Zieldatei existiert bereits.'}
        if(!$events.Count){throw 'Keine Ereignisse für CSV.'}
        Export-Ds213ProtocolCsv $events $CsvPath
     }
-    $summary=if($Protocol -eq 'Can'){@(Get-Ds213CanSummary $events)}else{@(Get-Ds213UartBursts $events -GapBits $GapBits)}
-    $report=New-Ds213ProtocolReport -Window $r -Protocol $Protocol -Channel $Channel -SamplesPerBit $step -SampleRateHz $SampleRateHz -Baud $Baud -Invert ([bool]$Invert) -DataBits $DataBits -Parity $Parity -StopBits $StopBits -GapBits $GapBits -AnalogLow $AnalogLow -AnalogHigh $AnalogHigh -Events $events -Summary @($summary)
-    if($BafangCan){$report.Application=Get-Ds213BafangCanTelemetry $events}
-    $report|ConvertTo-Json -Depth 8
+    $json
     return
 }
 if($r.Format -cne 'ds213.raw-mixed.v1' -or $Channel -notin 'C','D'){throw 'Ältere Protokolle benötigen eine native C/D-Aufnahme und einen Kanal.'}
@@ -44,9 +45,10 @@ switch($Protocol){
         $events=@(Read-Ds213Spi -Clock $r.$Channel -Data $r.$data -SelectRaw $r.$SelectChannel -Mode $SpiMode -SelectLow $SelectLow -SelectHigh $SelectHigh -ActiveHigh:$ActiveHigh -LsbFirst:$LsbFirst)
     }
 }
+$json=[ordered]@{Protocol=$Protocol;Count=$r.Count;IndexUnit='sample';Events=$events}|ConvertTo-Json -Depth 4 -ErrorAction Stop
 if($CsvPath){
     if(Test-Path -LiteralPath $CsvPath){throw 'CSV-Zieldatei existiert bereits.'}
     if(!$events.Count){throw 'Keine Ereignisse für CSV.'}
     Export-Ds213ProtocolCsv $events $CsvPath
 }
-[ordered]@{Protocol=$Protocol;Count=$r.Count;IndexUnit='sample';Events=$events}|ConvertTo-Json -Depth 4
+$json

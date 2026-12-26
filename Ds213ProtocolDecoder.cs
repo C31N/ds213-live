@@ -116,6 +116,7 @@ namespace Ds213.Protocol {
    if(bits==null || bits.Length<2 || bits.Length>2000000 || bits.Any(x=>x>1)) throw new ArgumentException("Ungültige Logikspur (2 bis 2.000.000 Samples, nur 0/1).");
    if(double.IsNaN(spb)||double.IsInfinity(spb)||spb<minimum||spb>512) throw new ArgumentException("Samples/Bit außerhalb des unterstützten Bereichs.");
    if(double.IsNaN(sampleRate)||double.IsInfinity(sampleRate)||sampleRate<0) throw new ArgumentException("Abtastrate ungültig.");
+   if(sampleRate>0 && double.IsInfinity(bits.Length/sampleRate)) throw new ArgumentException("Abtastrate zu klein fuer endliche Zeitwerte.");
   }
   // Edge distances supply hypotheses, not a measured baud rate. Never choose for the operator.
   public static TimingCandidate[] Timing(byte[] bits,double minimum){
