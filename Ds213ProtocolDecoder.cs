@@ -50,7 +50,7 @@ namespace Ds213.Protocol {
   public static LogicCapture ImportCsv(string path){
    var info=new FileInfo(path);
    if(!info.Exists||info.Length>64L*1024*1024)throw new ArgumentException("CSV fehlt oder ist größer als 64 MiB.");
-   var c=new List<byte>();var d=new List<byte>();
+   var c=new List<byte>();var d=new List<byte>();var a=new List<byte>();var b=new List<byte>();
    using(var reader=new StreamReader(info.FullName)){
     string header=reader.ReadLine();
     if(header!=null && header.StartsWith("CH_A",StringComparison.Ordinal))return ImportEchoCsv(info.FullName);
@@ -59,16 +59,17 @@ namespace Ds213.Protocol {
     string line;int row=0;
     while((line=reader.ReadLine())!=null){
      if(++row>2000000)throw new ArgumentException("CSV enthält mehr als zwei Millionen Samples.");
-     string[] f=line.Split(',');int index,ac,bc;int pos=mixed?3:1;
+     string[] f=line.Split(',');int index,ac=0,bc=0;int pos=mixed?3:1;
      if(f.Length!=(mixed?5:3)||!int.TryParse(f[0],NumberStyles.None,CultureInfo.InvariantCulture,out index)||index!=row-1
          ||(f[pos]!="0"&&f[pos]!="1")||(f[pos+1]!="0"&&f[pos+1]!="1")
          ||(mixed&&(!int.TryParse(f[1],NumberStyles.None,CultureInfo.InvariantCulture,out ac)||ac<0||ac>255||!int.TryParse(f[2],NumberStyles.None,CultureInfo.InvariantCulture,out bc)||bc<0||bc>255)))
       throw new ArgumentException("CSV-Lücke, ungültiger Index oder Pegel an Datenzeile "+row+". Keine Fenster zusammenfügen.");
      c.Add((byte)(f[pos][0]-'0'));d.Add((byte)(f[pos+1][0]-'0'));
+     if(mixed){a.Add((byte)ac);b.Add((byte)bc);}
     }
    }
    if(c.Count<2)throw new ArgumentException("CSV enthält zu wenige Samples.");
-   return new LogicCapture{C=c.ToArray(),D=d.ToArray()};
+   return new LogicCapture{A=a.Count==c.Count?a.ToArray():null,B=b.Count==c.Count?b.ToArray():null,C=c.ToArray(),D=d.ToArray()};
   }
   // DS213_ECHO-compatible SaveCsv layout, as emitted by the supplied local
   // File.c: one header, 4096 full samples, four zero-padded numeric columns

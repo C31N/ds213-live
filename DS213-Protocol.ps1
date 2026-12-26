@@ -64,6 +64,8 @@ function Import-Ds213SignalWindow {
       $data=[Ds213.Protocol.Decoder]::ImportCsv($file.FullName)
       if($null -ne $data.FirmwareCsvHeader){
        $rec=[pscustomobject]@{Format='echo-csv-v1';Count=$data.Count;A=$data.A;B=$data.B;C=$data.C;D=$data.D;FirmwareCsvHeader=$data.FirmwareCsvHeader}
+      }elseif($null -ne $data.A -and $null -ne $data.B){
+       $rec=[pscustomobject]@{Format='mixed-csv';Count=$data.Count;A=$data.A;B=$data.B;C=$data.C;D=$data.D}
       }else{$rec=[pscustomobject]@{Format='digital-csv';Count=$data.Count;C=$data.C;D=$data.D}}
    }elseif($file.Extension -ieq '.buf'){
       $rec=Import-Ds213EchoBuf -Stream $lock
