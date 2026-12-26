@@ -22,6 +22,7 @@ $tests=@(
     @{File='tests/Paired.Tests.ps1'; Markers=@('PAIRED_TRANSPORT_OK')},
     @{File='tests/Period.Tests.ps1'; Markers=@('DS213_PERIOD_HINT_OK')},
     @{File='tests/Series.Tests.ps1'; Markers=@('DS213_SERIES_FORMAT_OK')},
+    @{File='tests/UnambiguousJson.Tests.ps1'; Markers=@('DS213_UNAMBIGUOUS_JSON_9_CHECKS_OK')},
     @{File='tests/SpiDecode.Tests.ps1'; Markers=@('DS213_MIXED_ANALYSE_SELFTEST_OK','DS213_SPI_ALL_MODES_POLARITIES_BIT_ORDERS_AND_REJECTIONS_OK')},
     @{File='tests/Transport.Tests.ps1'; Markers=@('TRANSPORT_TEST_OK')},
     @{File='tests/Trigger.Tests.ps1'; Markers=@('DS213_TRIGGER_READBACK_AND_GATES_OK')},

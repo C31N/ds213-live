@@ -32,6 +32,18 @@ function ConvertTo-Ds213Recording {
     }
     [pscustomobject]$o
 }
+# Reject ambiguous JSON before PowerShell silently collapses duplicate fields.
+function Assert-Ds213UniqueJsonProperties([Text.Json.JsonElement]$Element) {
+    if($Element.ValueKind -eq [Text.Json.JsonValueKind]::Object) {
+        $names=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+        foreach($prop in $Element.EnumerateObject()){
+            if(!$names.Add($prop.Name)){throw 'Doppeltes JSON-Feld in der Aufnahme oder Serie.'}
+            Assert-Ds213UniqueJsonProperties $prop.Value
+        }
+    }elseif($Element.ValueKind -eq [Text.Json.JsonValueKind]::Array){
+        foreach($value in $Element.EnumerateArray()){Assert-Ds213UniqueJsonProperties $value}
+    }
+}
 function Import-Ds213Recording([string]$Path) {
     $stream=[IO.File]::Open($Path,'Open','Read','Read')
     try{
@@ -39,16 +51,17 @@ function Import-Ds213Recording([string]$Path) {
         $sr=[IO.StreamReader]::new($stream,[Text.UTF8Encoding]::new($false,$true))
         try{$json=$sr.ReadToEnd()}finally{$sr.Dispose()}
     }finally{$stream.Dispose()}
-    $d=ConvertFrom-Json $json -AsHashtable -Depth 4 -ErrorAction Stop
-    if($d -is [Collections.IDictionary] -and $d.Contains('ReceivedUtc')){
-        # Recover the exact string (older PowerShell auto-converts ISO timestamps).
-        $doc=[Text.Json.JsonDocument]::Parse($json)
-        try{
+    $doc=[Text.Json.JsonDocument]::Parse($json)
+    try{
+        Assert-Ds213UniqueJsonProperties $doc.RootElement
+        $d=ConvertFrom-Json $json -AsHashtable -Depth 4 -ErrorAction Stop
+        if($d -is [Collections.IDictionary] -and $d.Contains('ReceivedUtc')){
+            # Recover exact string: older PowerShell auto-converts ISO timestamps.
             $prop=$doc.RootElement.GetProperty('ReceivedUtc')
             if($prop.ValueKind -ne 'String'){throw 'Ungültige Empfangszeit.'}
             $d.ReceivedUtc=$prop.GetString()
-        }finally{$doc.Dispose()}
-    }
+        }
+    }finally{$doc.Dispose()}
     if($d -isnot [Collections.IDictionary]){throw 'Aufnahme ist kein JSON-Objekt.'}
     ConvertTo-Ds213Recording $d
 }

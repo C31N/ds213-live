@@ -42,9 +42,10 @@ function Import-Ds213Series([string]$Path) {
         $sr=[IO.StreamReader]::new($stream,[Text.UTF8Encoding]::new($false,$true))
         try{$json=$sr.ReadToEnd()}finally{$sr.Dispose()}
     }finally{$stream.Dispose()}
-    $d=ConvertFrom-Json $json -AsHashtable -Depth 7 -ErrorAction Stop
     $doc=[Text.Json.JsonDocument]::Parse($json)
     try{
+        Assert-Ds213UniqueJsonProperties $doc.RootElement
+        $d=ConvertFrom-Json $json -AsHashtable -Depth 7 -ErrorAction Stop
         if($d -is [Collections.IDictionary] -and $d.Entries -is [Collections.IList] -and $d.Entries.Count -le 64){
             $raw=$doc.RootElement.GetProperty('Entries')
             for($i=0;$i -lt $d.Entries.Count;$i++){
