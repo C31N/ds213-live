@@ -157,11 +157,25 @@ function Read-Ds213SignalWindow {
 function Get-Ds213CanSummary {
  param([object[]]$Events)
  foreach($g in ($Events|Where-Object {$null -ne $_.Identifier}|Group-Object IdentifierHex,Extended,Remote)){
-    $items=@($g.Group|Sort-Object Start); $deltas=@(for($i=1;$i -lt $items.Count;$i++){$items[$i].Start-$items[$i-1].Start})
+    $items=@($g.Group|Sort-Object Start)
+    $deltas=@(for($i=1;$i -lt $items.Count;$i++){$items[$i].Start-$items[$i-1].Start})
+    # Header identification alone does not verify a CAN telegram. Keep the
+    # historical observed intervals, and distinguish them from full-frame evidence.
+    $verified=@($items|Where-Object {$_.Valid -is [bool] -and $_.Valid -and $_.Status -eq 'Frame' -and $_.CrcOk -is [bool] -and $_.CrcOk -and $_.Ack -is [bool] -and $_.Ack})
+    $confirmedDeltas=@(for($i=1;$i -lt $verified.Count;$i++){$verified[$i].Start-$verified[$i-1].Start})
     [pscustomobject]@{IdentifierHex=$items[0].IdentifierHex;Extended=$items[0].Extended;Remote=$items[0].Remote;
-        Frames=$items.Count;Valid=@($items|Where-Object Valid).Count;FirstSample=$items[0].Start;LastSample=$items[-1].Start;
+        Frames=$items.Count;Valid=$verified.Count;Unconfirmed=($items.Count-$verified.Count);
+        NoAck=@($items|Where-Object Status -eq 'NoAck').Count;CrcError=@($items|Where-Object Status -eq 'CrcError').Count;
+        OtherUnconfirmed=($items.Count-$verified.Count-@($items|Where-Object Status -eq 'NoAck').Count-@($items|Where-Object Status -eq 'CrcError').Count);
+        FirstSample=$items[0].Start;LastSample=$items[-1].Start;
+        IntervalBasis='observed-decoded-headers-including-unconfirmed';
         MinIntervalSamples=if($deltas.Count){($deltas|Measure-Object -Minimum).Minimum}else{$null};
-        MaxIntervalSamples=if($deltas.Count){($deltas|Measure-Object -Maximum).Maximum}else{$null}}
+        MaxIntervalSamples=if($deltas.Count){($deltas|Measure-Object -Maximum).Maximum}else{$null};
+        ConfirmedFirstSample=if($verified.Count){$verified[0].Start}else{$null};
+        ConfirmedLastSample=if($verified.Count){$verified[-1].Start}else{$null};
+        ConfirmedIntervalBasis='fully-valid-observed-frames-not-proven-period';
+        ConfirmedMinIntervalSamples=if($confirmedDeltas.Count){($confirmedDeltas|Measure-Object -Minimum).Minimum}else{$null};
+        ConfirmedMaxIntervalSamples=if($confirmedDeltas.Count){($confirmedDeltas|Measure-Object -Maximum).Maximum}else{$null}}
  }
 }
 function Get-Ds213UartBursts {

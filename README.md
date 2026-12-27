@@ -262,3 +262,7 @@ Der experimentelle passive CAN-Filter übernimmt nur korrekt typisierte, bestät
 ## I2C-Adressauswertung
 
 Der bisherige CLI-Name `I2c7` bleibt zur Kompatibilitaet erhalten. Die passive Auswertung unterscheidet 7-Bit-Adressen, 10-Bit-Praefixe, vollstaendige Adressen und wiederholte Lese-STARTs. `Byte` ist weiterhin das beobachtete Rohbyte; `AddressBits`, `Address` und `Direction` sind separate Informationen. Ein 10-Bit-Lese-Praefix ohne vorher beobachtete und quittierte Schreibadresse bleibt unbekannt. NACK, fehlende Adressbytes und unklare Flanken werden nicht als erfolgreiche Adressierung behandelt. Quelle: NXP UM10204 Rev. 7, Abschnitt 3.1.11, https://www.nxp.com/docs/en/user-guide/UM10204.pdf. Nur offline geprueft, keine echte Busmessung.
+
+### CAN summary evidence
+
+The observed ID groups and historical sample intervals include tentative headers (including CRC, missing-ACK and other errors). JSON separately reports fully valid observed frame extents and intervals with `ConfirmedFirstSample`, `ConfirmedLastSample`, `ConfirmedMinIntervalSamples` and `ConfirmedMaxIntervalSamples`. These fields are null without sufficient observations, and are not a proven transmitter period: missing or unconfirmed frames may exist between them. The original `MinIntervalSamples` and `MaxIntervalSamples` remain observed-header statistics for compatibility. Counts distinguish `Valid`, `Unconfirmed`, `NoAck`, `CrcError`, and `OtherUnconfirmed`. Every raw decoded event remains in the full report.

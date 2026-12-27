@@ -175,7 +175,7 @@ function Decode-Signal {
   $ui.Status.Text=if(!$script:events.Count){'Kein vollständig erkennbarer Start – Pegel, Bitrate und erfasste Fenster prüfen.'}elseif($protocol -eq 'Can'){'CAN: CRC, ACK und Format getrennt geprüft. CAN FD wird nicht als klassisches CAN ausgegeben.'}else{'UART: Daten werden nur für vollständig gültige Zeichen angezeigt.'}
   $summary=if($protocol -eq 'Can'){@(Get-Ds213CanSummary $script:events)}else{@(Get-Ds213UartBursts $script:events)}
   if($protocol -eq 'Can'){
-      $ui.Details.Text+=' • '+$summary.Count+' beobachtete IDs/Rahmenarten.'
+      $ui.Details.Text+=' • '+$summary.Count+' beobachtete IDs/Rahmenarten, davon '+@($summary|Where-Object {$_.Valid -gt 0}).Count+' mit vollstaendig bestaetigten Frames. JSON trennt beobachtete und bestaetigte Intervalle.'
   }else{
       $ui.Details.Text+=' • '+$summary.Count+' beobachtete Zeichenfolgen (3,5 Bit Leerlauf; keine bestätigten Anwendungsrahmen).'
   }
