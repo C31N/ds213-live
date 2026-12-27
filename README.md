@@ -237,3 +237,7 @@ Strukturtest bestaetigt nicht die Geraeteherkunft. Keine Analogdekodierung
 ohne nachgewiesene native Einstellungen, kein USB-Zugriff, kein Schreiben.
 
 In der Offline-Analyse zeigt der Referenzvergleich bei einer Mischaufnahme zusätzlich die C/D-Logikwerte am Haupt- und am jeweils verschobenen Referenzindex mit `gleich` oder `abweichend`. Bei fehlender Überlappung bleibt die Differenz leer; ein einzelner gemeinsamer Punkt wird auch auf C/D markiert. Unpassende Formate oder Einstellungen erscheinen weiterhin getrennt. Es wird keine digitale Spur aus A/B abgeleitet und keine absolute Zeitkalibrierung behauptet.
+
+### Rohsignal-Vorschau im Signalstudio
+
+Nach dem Laden einer Aufnahme **Signal ansehen** anklicken. Die Vorschau zeigt alle vorhandenen A/B-Rohcounts und C/D-Logikspuren getrennt, auch bei ECHO-CSV und ECHO-BUF. Sie ist rein lesend; die ADC-Spuren werden weder als Spannung noch ohne native DC-Metadaten als UART/CAN-Logik ausgelegt. Bei grossen Aufnahmen werden Minima und Maxima jeder Spalte statt Mittelwerten angezeigt, damit auch einzelne Impulse sichtbar bleiben. Die genaue Position innerhalb einer verdichteten Spalte ist nicht rekonstruiert. Mit **Sample von / bis** (beide inklusive) kann bis zur Einzelprobe vergroessert werden; mit **Markiertes Ereignis** wird der Bereich des im Decoder markierten Rahmens angezeigt. **Ganzes Signal** setzt den Bereich zurueck. Kein Zeitmassstab ohne verifizierte Abtastrate, keine Aenderung der Originaldaten oder des Dekoders.

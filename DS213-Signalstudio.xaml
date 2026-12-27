@@ -12,6 +12,7 @@
    <WrapPanel>
     <Button Name="OpenCapture" Content="Aufnahme / CSV / BUF öffnen."/>
     <Button Name="Decode" Content="Auswerten" IsEnabled="False"/>
+    <Button Name="ShowOverview" Content="Signal ansehen" IsEnabled="False"/>
     <Button Name="Estimate" Content="Bitzeit schätzen" IsEnabled="False"/>
     <Button Name="SaveCsv" Content="Frames als CSV." IsEnabled="False"/>
     <Button Name="SaveJson" Content="Frames als JSON." IsEnabled="False"/>

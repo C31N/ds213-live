@@ -46,7 +46,48 @@ namespace Ds213.Protocol {
   public byte[] D {get;set;}
   public int Count {get{return C.Length;}}
  }
+ public sealed class SignalBucket {
+  public int Start {get;set;}
+  public int EndExclusive {get;set;}
+  public byte Min {get;set;}
+  public byte Max {get;set;}
+  public byte First {get;set;}
+  public byte Last {get;set;}
+ }
+ public sealed class SignalOverviewLane {
+  public string Channel {get;set;}
+  public bool Digital {get;set;}
+  public SignalBucket[] Buckets {get;set;}
+ }
  public static class Decoder {
+  // The display is a lossless min/max envelope per bucket, never averaged
+  // samples. Decoding continues to consume the untouched source arrays.
+  public static SignalOverviewLane[] Overview(byte[] a,byte[] b,byte[] c,byte[] d,int start,int endExclusive,int bucketCount){
+   byte[][] channels={a,b,c,d}; string[] names={"A","B","C","D"};
+   var present=channels.Where(x=>x!=null).ToArray();
+   if(present.Length==0)throw new ArgumentException("Keine Rohspuren vorhanden.");
+   int count=present[0].Length;
+   if(count<1||count>2000000||present.Any(x=>x.Length!=count)||start<0||endExclusive>count||endExclusive<=start||bucketCount<1||bucketCount>1600)
+    throw new ArgumentException("Ungueltiger Vorschaufensterbereich.");
+   int span=endExclusive-start, n=Math.Min(span,bucketCount);
+   var result=new List<SignalOverviewLane>();
+   for(int channel=0;channel<4;channel++){
+    byte[] values=channels[channel]; if(values==null)continue;
+    var buckets=new SignalBucket[n];
+    for(int i=0;i<n;i++){
+     int f=start+(int)((long)i*span/n), e=start+(int)((long)(i+1)*span/n);
+     byte min=values[f], max=min;
+     for(int j=f;j<e;j++){
+      byte v=values[j]; if(channel>=2&&v>1)throw new ArgumentException("Ungueltige Logikspur.");
+      if(v<min)min=v; if(v>max)max=v;
+     }
+     buckets[i]=new SignalBucket{Start=f,EndExclusive=e,Min=min,Max=max,First=values[f],Last=values[e-1]};
+    }
+    result.Add(new SignalOverviewLane{Channel=names[channel],Digital=channel>=2,Buckets=buckets});
+   }
+   return result.ToArray();
+  }
+
   public static LogicCapture ImportCsv(string path){
    var info=new FileInfo(path);
    if(!info.Exists||info.Length>64L*1024*1024)throw new ArgumentException("CSV fehlt oder ist größer als 64 MiB.");

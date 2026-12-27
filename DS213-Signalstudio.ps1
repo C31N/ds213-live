@@ -1,12 +1,12 @@
 [CmdletBinding()]
-param([string]$Path,[switch]$SelfTest,[switch]$CanSelfTest,[switch]$BafangCanSelfTest,[switch]$SourceSwitchSelfTest)
+param([string]$Path,[switch]$SelfTest,[switch]$CanSelfTest,[switch]$BafangCanSelfTest,[switch]$SourceSwitchSelfTest,[switch]$OverviewSelfTest)
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName PresentationFramework,PresentationCore,WindowsBase
 . (Join-Path $PSScriptRoot 'DS213-Recording.ps1')
 . (Join-Path $PSScriptRoot 'DS213-Protocol.ps1')
 [xml]$x=Get-Content -LiteralPath (Join-Path $PSScriptRoot 'DS213-Signalstudio.xaml') -Raw
 $window=[Windows.Markup.XamlReader]::Load([Xml.XmlNodeReader]::new($x))
-$ui=@{};foreach($n in 'OpenCapture','Decode','Estimate','SaveCsv','SaveJson','SourceInfo','Protocol','Channel','Samples','Invert','UartOptions','DataBits','Parity','Stops','SampleRate','BaudRate','AnalogOptions','AnalogLow','AnalogHigh','Hint','Summary','Details','Events','Status','FilterPanel','FilterChannel','FilterValidity','FilterId','FilterData','ApplyFilter','ResetFilter','FilterInfo','BafangCan'){$ui[$n]=$window.FindName($n);if(!$ui[$n]){throw "UI fehlt: $n"}}
+$ui=@{};foreach($n in 'OpenCapture','Decode','Estimate','ShowOverview','SaveCsv','SaveJson','SourceInfo','Protocol','Channel','Samples','Invert','UartOptions','DataBits','Parity','Stops','SampleRate','BaudRate','AnalogOptions','AnalogLow','AnalogHigh','Hint','Summary','Details','Events','Status','FilterPanel','FilterChannel','FilterValidity','FilterId','FilterData','ApplyFilter','ResetFilter','FilterInfo','BafangCan'){$ui[$n]=$window.FindName($n);if(!$ui[$n]){throw "UI fehlt: $n"}}
 $script:signal=$null;$script:events=@();$script:report=$null
 function Clear-Result {
  $script:events=@();$script:report=$null;$ui.Events.ItemsSource=$null;$ui.SaveCsv.IsEnabled=$false;$ui.SaveJson.IsEnabled=$false
@@ -31,8 +31,73 @@ function Update-SourceChannels {
  if(!$enabled.Count){$ui.Channel.SelectedIndex=-1;return}
  if($ui.Channel.SelectedIndex -notin $enabled){$ui.Channel.SelectedIndex=$enabled[0]}
 }
+function Draw-Overview($state){
+ $first=0;$end=0
+ if(![int]::TryParse($state.First.Text,[ref]$first) -or ![int]::TryParse($state.Last.Text,[ref]$end) -or $first -lt 0 -or $end -lt $first -or $end -ge $state.Signal.Count){throw 'Bitte gueltige Sample-Indizes von 0 bis zum letzten Sample eingeben.'}
+ $w=$state.Plot.ActualWidth;$h=$state.Plot.ActualHeight
+ if($w -lt 150 -or $h -lt 100){return}
+ $left=92.0;$right=$w-14.0;$plotWidth=$right-$left
+ $span=$end-$first+1;$bucketCount=[Math]::Min(1600,[Math]::Max(1,[int][Math]::Floor($plotWidth)))
+ $lanes=@([Ds213.Protocol.Decoder]::Overview($state.Signal.A,$state.Signal.B,$state.Signal.C,$state.Signal.D,$first,$end+1,$bucketCount))
+ $state.Plot.Children.Clear();$state.Lanes=$lanes;$state.FirstShown=$first;$state.LastShown=$end
+ $laneHeight=($h-42)/$lanes.Count
+ $color=@{A='#64DEF7';B='#FFD16D';C='#86EFAC';D='#D8A7FF'}
+ function Label($text,$x,$y,$brush){$l=[Windows.Controls.TextBlock]::new();$l.Text=$text;$l.Foreground=$brush;$l.FontFamily=[Windows.Media.FontFamily]::new('Segoe UI');$l.FontSize=12;[Windows.Controls.Canvas]::SetLeft($l,$x);[Windows.Controls.Canvas]::SetTop($l,$y);$null=$state.Plot.Children.Add($l)}
+ $muted=[Windows.Media.BrushConverter]::new().ConvertFromString('#A8B9D2');$grid=[Windows.Media.BrushConverter]::new().ConvertFromString('#26364E')
+ for($i=0;$i -lt $lanes.Count;$i++){
+  $lane=$lanes[$i];$top=8+$i*$laneHeight;$bottom=$top+$laneHeight-12;$scale=if($lane.Digital){1.0}else{255.0};$brush=[Windows.Media.BrushConverter]::new().ConvertFromString($color[$lane.Channel])
+  Label ("Kanal "+$lane.Channel) 8 $top $brush
+  Label ($(if($lane.Digital){'0 / 1'}else{'0..255 ADC'})) 8 ($top+16) $muted
+  foreach($y in $top,$bottom){$line=[Windows.Shapes.Line]::new();$line.X1=$left;$line.X2=$right;$line.Y1=$y;$line.Y2=$y;$line.Stroke=$grid;$null=$state.Plot.Children.Add($line)}
+  $geometry=[Windows.Media.StreamGeometry]::new();$ctx=$geometry.Open()
+  try{
+   if($span -le $bucketCount){
+    $j=0;foreach($bucket in $lane.Buckets){
+     $x=$left+$plotWidth*($bucket.Start-$first)/[Math]::Max(1,$span-1);$y=$bottom-($bottom-$top)*$bucket.First/$scale;$point=[Windows.Point]::new($x,$y)
+     if(!$j){$ctx.BeginFigure($point,$false,$false);if($span -eq 1){$ctx.LineTo([Windows.Point]::new($x+2,$y),$true,$false)}}else{if($lane.Digital){$ctx.LineTo([Windows.Point]::new($x,$previousY),$true,$false)};$ctx.LineTo($point,$true,$false)};$previousY=$y;$j++
+    }
+   }else{
+    # Each horizontal segment is an observed constant bucket; a vertical
+    # range means extrema in the bucket, not a reconstructed edge time.
+    foreach($bucket in $lane.Buckets){
+     $x1=$left+$plotWidth*($bucket.Start-$first)/$span;$x2=$left+$plotWidth*($bucket.EndExclusive-$first)/$span;$x=($x1+$x2)/2
+     $yMin=$bottom-($bottom-$top)*$bucket.Min/$scale;$yMax=$bottom-($bottom-$top)*$bucket.Max/$scale
+     if($bucket.Min -eq $bucket.Max){$ctx.BeginFigure([Windows.Point]::new($x1,$yMin),$false,$false);$ctx.LineTo([Windows.Point]::new($x2,$yMin),$true,$false)}else{$ctx.BeginFigure([Windows.Point]::new($x,$yMin),$false,$false);$ctx.LineTo([Windows.Point]::new($x,$yMax),$true,$false)}
+    }
+   }
+  }finally{$ctx.Close()}
+  $geometry.Freeze();$path=[Windows.Shapes.Path]::new();$path.Data=$geometry;$path.Stroke=$brush;$path.StrokeThickness=1.6;$path.Tag=$lane.Channel;$null=$state.Plot.Children.Add($path)
+ }
+ Label ("Sample $first") $left ($h-27) $muted
+ Label ("Sample $end") ([Math]::Max($left,$right-105)) ($h-27) $muted
+ $state.Status.Text=('{0:N0} Samples | {1} Spuren | {2}' -f $span,$lanes.Count,$(if($span -le $bucketCount){'Einzelwerte; C/D als Stufen'}else{'Min/Max je Spalte; Flankenzeit nur im Detailbereich sichtbar'}))
+}
+function New-OverviewWindow($signal,$event,$owner){
+ [xml]$layout=@"
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" Title="DS213 | Rohsignal" Width="1050" Height="635" MinWidth="660" MinHeight="440" WindowStartupLocation="CenterOwner" Background="#0B1120" Foreground="#E8F0FB" FontFamily="Segoe UI" FontSize="14">
+ <Window.Resources><Style TargetType="Button"><Setter Property="Padding" Value="10,6"/><Setter Property="Margin" Value="5,0,5,4"/><Setter Property="Background" Value="#DCE9F9"/><Setter Property="Foreground" Value="#111827"/><Setter Property="BorderBrush" Value="#7B9BB9"/><Setter Property="MinHeight" Value="32"/></Style></Window.Resources>
+ <Grid Background="#0B1120" Margin="20"><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+ <StackPanel><TextBlock Text="Rohsignal" FontSize="27" FontWeight="Bold"/><TextBlock Name="OverviewSource" TextWrapping="Wrap" Foreground="#A8B9D2" Margin="0,4,0,10"/><TextBlock Text="A/B: ADC-Rohcounts, C/D: Logikwerte. Keine automatische Spannungs- oder Zeitkalibrierung." TextWrapping="Wrap" Foreground="#A8B9D2" Margin="0,0,0,10"/></StackPanel>
+ <WrapPanel Grid.Row="1" Margin="0,0,0,12"><TextBlock Text="Sample von" VerticalAlignment="Center"/><TextBox Name="First" Width="84" ToolTip="Erster Sampleindex (inklusive)" Margin="7,0,10,0"/><TextBlock Text="bis" VerticalAlignment="Center"/><TextBox Name="Last" Width="84" ToolTip="Letzter Sampleindex (inklusive)" Margin="7,0,10,0"/><Button Name="Apply" Content="Bereich anzeigen"/><Button Name="Full" Content="Ganzes Signal"/><Button Name="EventZoom" Content="Markiertes Ereignis" IsEnabled="False"/></WrapPanel>
+ <Border Grid.Row="2" Background="#101B2D" CornerRadius="10" BorderBrush="#243651" BorderThickness="1" Padding="4"><Canvas Name="OverviewPlot" ClipToBounds="True"/></Border>
+ <TextBlock Name="OverviewStatus" Grid.Row="3" TextWrapping="Wrap" Foreground="#FFD16D" Margin="0,10,0,0"/>
+ </Grid></Window>
+"@
+ $win=[Windows.Markup.XamlReader]::Load([Xml.XmlNodeReader]::new($layout));if($owner -and $owner.IsVisible){$win.Owner=$owner}else{$win.WindowStartupLocation='CenterScreen'}
+ $state=[pscustomobject]@{Window=$win;Signal=$signal;Event=$event;First=$win.FindName('First');Last=$win.FindName('Last');Plot=$win.FindName('OverviewPlot');Status=$win.FindName('OverviewStatus');Lanes=@();FirstShown=-1;LastShown=-1;EventZoom=$win.FindName('EventZoom')}
+ $win.FindName('OverviewSource').Text=('{0} | {1:N0} Samples | {2}' -f $signal.Source.FileName,$signal.Count,$signal.Format)
+ $state.First.Text='0';$state.Last.Text=[string]($signal.Count-1)
+ $state.EventZoom.IsEnabled=($event -and $event.Start -ge 0 -and $event.EndExclusive -gt $event.Start -and $event.EndExclusive -le $signal.Count)
+ $draw=${function:Draw-Overview}
+ $refresh={try{& $draw $state}catch{$state.Status.Text=$_.Exception.Message}}.GetNewClosure()
+ $win.FindName('Apply').Add_Click($refresh)
+ $win.FindName('Full').Add_Click({$state.First.Text='0';$state.Last.Text=[string]($state.Signal.Count-1);& $refresh}.GetNewClosure())
+ $state.EventZoom.Add_Click({if($state.EventZoom.IsEnabled){$state.First.Text=[string]$state.Event.Start;$state.Last.Text=[string]($state.Event.EndExclusive-1);& $refresh}}.GetNewClosure())
+ $state.Plot.Add_SizeChanged($refresh)
+ $state
+}
 function Load-Signal([string]$file){
- Clear-Result;Reset-FilterFields;$script:signal=$null;$ui.Decode.IsEnabled=$false;$ui.Estimate.IsEnabled=$false;$ui.SourceInfo.Text='Noch kein Signal geladen.'
+ Clear-Result;Reset-FilterFields;$script:signal=$null;$ui.Decode.IsEnabled=$false;$ui.Estimate.IsEnabled=$false;$ui.ShowOverview.IsEnabled=$false;$ui.SourceInfo.Text='Noch kein Signal geladen.'
  # Capture-specific assumptions are not inherited from a previous file.
  Update-SourceChannels
  foreach($name in 'Samples','SampleRate','BaudRate','AnalogLow','AnalogHigh'){$ui[$name].Text=''}
@@ -40,7 +105,7 @@ function Load-Signal([string]$file){
  $script:signal=Import-Ds213SignalWindow $file
  Update-SourceChannels
  $ui.SourceInfo.Text=("{0} â€¢ {1} Samples â€¢ {2}" -f [IO.Path]::GetFileName($file),$script:signal.Count,$(if($script:signal.Format -ceq "ds213.raw-pair.v1"){"A/B Rohdaten"}elseif($script:signal.Format -ceq "ds213.raw-mixed.v1"){"A/B/C/D gemeinsam"}elseif($script:signal.Format -ceq "echo-csv-v1"){"ECHO CSV: C/D, A/B Rohcounts; Zeitbasis nur Beschriftung"}elseif($script:signal.Format -ceq "echo-buf-v1"){"ECHO BUF: C/D, A/B Rohcounts; Zeitbasis nicht verifiziert"}elseif($script:signal.Format -ceq "mixed-csv"){"CSV: C/D, A/B Rohcounts; keine verifizierten Einstellungen"}else{"C/D CSV"}))
- $ui.Decode.IsEnabled=$ui.Channel.IsEnabled;$ui.Estimate.IsEnabled=$ui.Channel.IsEnabled
+ $ui.Decode.IsEnabled=$ui.Channel.IsEnabled;$ui.Estimate.IsEnabled=$ui.Channel.IsEnabled;$ui.ShowOverview.IsEnabled=$true
  $ui.Status.Text='Neue Aufnahme: Bitzeit und ggf. ADC-Schwellen ausdruecklich einstellen.'
 }
 function Number([string]$s,[string]$name){
@@ -128,6 +193,7 @@ function Save-Frames([string]$file,[bool]$json){
  }
 }
 $ui.OpenCapture.Add_Click({$dlg=[Microsoft.Win32.OpenFileDialog]::new();$dlg.Filter='Signalaufnahme (*.ds213rec;*.csv;*.buf)|*.ds213rec;*.csv;*.buf';if($dlg.ShowDialog($window)){try{Load-Signal $dlg.FileName}catch{$ui.Status.Text=$_.Exception.Message}}})
+$ui.ShowOverview.Add_Click({if($script:signal){try{$preview=New-OverviewWindow $script:signal $ui.Events.SelectedItem $window;$null=$preview.Window.ShowDialog()}catch{$ui.Status.Text=$_.Exception.Message}}})
 $ui.Decode.Add_Click({Decode-Signal})
 $ui.Estimate.Add_Click({
  try{
@@ -305,5 +371,28 @@ if($SelfTest){
    if($actual.Parent.FullName -eq $tempRoot.FullName -and $actual.Name -match '^ds213-signal-[0-9a-f]{32}$'){Remove-Item -LiteralPath $actual.FullName -Recurse -Force}
  }
  return
+}
+if($OverviewSelfTest){
+ $dir=Join-Path ([IO.Path]::GetTempPath()) ('ds213-overview-'+[guid]::NewGuid().ToString('N'));[IO.Directory]::CreateDirectory($dir)|Out-Null
+ $file=Join-Path $dir 'mixed.csv';$bad=Join-Path $dir 'bad.csv';$digital=Join-Path $dir 'digital.csv';$analog=Join-Path $dir 'analog.ds213rec'
+ try{
+  if($ui.ShowOverview.IsEnabled){throw 'Vorschau ohne Quelle freigegeben'}
+  $rows=[Collections.Generic.List[string]]::new();$rows.Add('sample_index,a_adc_count,b_adc_count,c_logic,d_logic');for($i=0;$i -lt 4096;$i++){$rows.Add("$i,$($i%256),$(255-$i%256),$($i%2),$([int]($i -eq 271))")};[IO.File]::WriteAllLines($file,$rows)
+  Load-Signal $file;if(!$ui.ShowOverview.IsEnabled){throw 'Vorschaubutton fehlt'}
+  $hash=(Get-FileHash $file -Algorithm SHA256).Hash
+  $v=New-OverviewWindow $script:signal ([pscustomobject]@{Start=260;EndExclusive=280}) $null
+  $v.Plot.Measure([Windows.Size]::new(900,400));$v.Plot.Arrange([Windows.Rect]::new(0,0,900,400));$v.Plot.UpdateLayout();Draw-Overview $v
+  if(($v.Lanes.Channel -join ',') -cne 'A,B,C,D' -or $v.LastShown -ne 4095 -or $v.Status.Text -notmatch 'Min/Max' -or @($v.Plot.Children|Where-Object {$_ -is [Windows.Shapes.Path]}).Count -ne 4){throw 'Vollbereich/Spurkurven fehlen'}
+  $v.EventZoom.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+  if($v.FirstShown -ne 260 -or $v.LastShown -ne 279 -or $v.Lanes[3].Buckets[11].First -ne 1 -or $v.Status.Text -notmatch 'Einzelwerte'){throw 'Ereigniszoom fehlgeschlagen: '+$v.Status.Text}
+  $v.First.Text='-1';$v.Window.FindName('Apply').RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent));if($v.FirstShown -ne 260 -or $v.Status.Text -notmatch 'gueltige Sample'){throw 'Falscher Bereich ueberschreibt Grafik'}
+  $v.Window.FindName('Full').RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent));if($v.FirstShown -ne 0 -or $v.LastShown -ne 4095){throw 'Vollbereich-Reset fehlt'}
+  if((Get-FileHash $file -Algorithm SHA256).Hash -ne $hash -or $script:report){throw 'Vorschau aenderte Quelle oder Decoderstatus'}
+  [IO.File]::WriteAllLines($digital,@('sample_index,c_logic,d_logic','0,0,1','1,1,0'));Load-Signal $digital;$v2=New-OverviewWindow $script:signal $null $null;$v2.Plot.Measure([Windows.Size]::new(900,400));$v2.Plot.Arrange([Windows.Rect]::new(0,0,900,400));$v2.Plot.UpdateLayout();Draw-Overview $v2;if(($v2.Lanes.Channel -join ',') -cne 'C,D' -or $v2.EventZoom.IsEnabled){throw 'Digital-only oder leerer Event-Selektor falsch'}
+  $rec=ConvertTo-Ds213Recording @{Format='ds213.raw-pair.v1';Origin='demo';ReceivedUtc=[datetime]::UtcNow.ToString('O');Publication=1;Count=16;TimebaseIndex=0;RangeA=4;RangeB=4;CouplingA=2;CouplingB=2;PositionA=100;PositionB=100;A=@(0..15);B=@(15..0)}
+  Export-Ds213Recording $rec $analog;Load-Signal $analog;$v3=New-OverviewWindow $script:signal $null $null;$v3.Plot.Measure([Windows.Size]::new(900,400));$v3.Plot.Arrange([Windows.Rect]::new(0,0,900,400));$v3.Plot.UpdateLayout();Draw-Overview $v3;if(($v3.Lanes.Channel -join ',') -cne 'A,B' -or !$ui.ShowOverview.IsEnabled -or $ui.Decode.IsEnabled){throw 'AC-Rohdaten sollten nur angezeigt werden'}
+  [IO.File]::WriteAllLines($bad,@('sample_index,c_logic,d_logic','2,1,0'));try{Load-Signal $bad}catch{};if($ui.ShowOverview.IsEnabled -or $script:signal){throw 'Veraltete Vorschau nach fehlerhaftem Import'}
+  'DS213_SIGNAL_OVERVIEW_GUI_OK';return
+ }finally{foreach($p in $file,$bad,$digital,$analog){if([IO.File]::Exists($p)){[IO.File]::Delete($p)}};[IO.Directory]::Delete($dir)}
 }
 $null=$window.ShowDialog()
