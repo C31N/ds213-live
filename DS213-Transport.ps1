@@ -123,8 +123,42 @@ function Read-Ds213Frame {
         }
     }
 }
+# Validate at the final transport boundary as well as at the GUI/pipe parser.
+# Never let PowerShell's automatic integer/boolean coercion select a device setting.
+function ConvertTo-Ds213ControlArguments {
+    param([string]$Kind,[hashtable]$Arguments)
+    if($null -eq $Arguments){throw 'Steuerparameter fehlen.'}
+    $ranges=switch($Kind){
+      Run {@{}}
+      Hold {@{}}
+      Timebase {@{Index=@(0,21)}}
+      Input {@{Channel=@(0,1);RangeIndex=@(0,9);CouplingCode=@(1,4)}}
+      Position {@{Channel=@(0,1);Position=@(5,195)}}
+      Trigger {@{Source=@(0,3);Edge=@(0,1)}}
+      default {throw 'Unbekannter Steuerbefehl.'}
+    }
+    $clean=@{}
+    foreach($key in $ranges.Keys){
+        if($Arguments.Keys -cnotcontains $key){throw "Steuerparameter fehlt: $key"}
+        $value=$Arguments[$key];$range=$ranges[$key]
+        $integral=($value -is [byte] -or $value -is [sbyte] -or $value -is [int16] -or $value -is [uint16] -or
+                   $value -is [int] -or $value -is [uint32] -or $value -is [long] -or $value -is [uint64])
+        if(!$integral -or $value -lt $range[0] -or $value -gt $range[1]){
+            throw "Steuerparameter muss eine ganze Zahl im erlaubten Bereich sein: $key"
+        }
+        $clean[$key]=[int]$value
+    }
+    if($Kind -eq 'Input' -and $Arguments.Keys -ccontains 'ProbeSwitchMatches'){
+        if($Arguments.ProbeSwitchMatches -isnot [bool]){throw 'Tastkopf-Bestaetigung muss boolesch sein.'}
+        $clean.ProbeSwitchMatches=$Arguments.ProbeSwitchMatches
+    }
+    if($clean.Count -ne $Arguments.Count){throw 'Unerwartete Steuerparameter.'}
+    return $clean
+}
+
 function Set-Ds213Control {
     param([Parameter(Mandatory)]$Device,[ValidateSet('Run','Hold','Timebase','Input','Position','Trigger')][string]$Kind,[hashtable]$Arguments=@{})
+    $Arguments=ConvertTo-Ds213ControlArguments $Kind $Arguments
     $info=Invoke-Ds213Usb $Device 1
     if($info.Length -ne 9 -or $info[7] -ne 1){throw 'Am DS213 Quadrat und Kreis bis zum Piepton halten.'}
     switch($Kind){

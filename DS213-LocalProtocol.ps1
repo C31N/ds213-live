@@ -1,6 +1,24 @@
 function ConvertFrom-Ds213LocalCommand {
     param([Parameter(Mandatory)][string]$Json)
-    $d=ConvertFrom-Json -InputObject $Json -AsHashtable -Depth 4 -ErrorAction Stop
+    if([Text.Encoding]::UTF8.GetByteCount($Json) -gt 1024){throw 'Anfrage zu gross.'}
+    # ConvertFrom-Json alone silently accepts exact duplicate member names.
+    # Inspect the original JSON before selecting any action or probe acknowledgement.
+    function Assert-UniqueControlJson([Text.Json.JsonElement]$element){
+        if($element.ValueKind -eq [Text.Json.JsonValueKind]::Object){
+            $names=[Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+            foreach($property in $element.EnumerateObject()){
+                if(!$names.Add($property.Name)){throw 'Mehrdeutige Steuerschnittstellen-Anfrage.'}
+                Assert-UniqueControlJson $property.Value
+            }
+        }elseif($element.ValueKind -eq [Text.Json.JsonValueKind]::Array){
+            foreach($item in $element.EnumerateArray()){Assert-UniqueControlJson $item}
+        }
+    }
+    $doc=[Text.Json.JsonDocument]::Parse($Json)
+    try{
+        Assert-UniqueControlJson $doc.RootElement
+        $d=ConvertFrom-Json -InputObject $Json -AsHashtable -Depth 4 -ErrorAction Stop
+    }finally{$doc.Dispose()}
     if($d -isnot [System.Collections.IDictionary] -or $d.Count -ne 2 -or !$d.Contains('Action') -or !$d.Contains('Arguments') -or $d.Action -isnot [string] -or $d.Arguments -isnot [System.Collections.IDictionary]){
         throw 'Ungültige Anfrage.'
     }
