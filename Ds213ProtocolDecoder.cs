@@ -60,6 +60,46 @@ namespace Ds213.Protocol {
   public SignalBucket[] Buckets {get;set;}
  }
  public static class Decoder {
+  // Raw sample export; the caller must supply a verified physical rate. No inferred volts or protocol frames.
+  public static long ExportVcd(string path,byte[] a,byte[] b,byte[] c,byte[] d,int count,double sampleRate,string sourceSha256) {
+   if(count<1||count>2000000)throw new ArgumentException("Samplezahl ausserhalb 1..2000000.");
+   if(!double.IsFinite(sampleRate)||sampleRate<=0||sampleRate>1e12)throw new ArgumentException("Verifizierte Abtastrate in Hz (groesser 0, hoechstens 1 THz) erforderlich.");
+   if(string.IsNullOrEmpty(sourceSha256)||sourceSha256.Length!=64||sourceSha256.Any(x=>!Uri.IsHexDigit(x)))throw new ArgumentException("Aufnahme-SHA256 fehlt oder ist ungueltig.");
+   byte[][] lanes={a,b,c,d};string[] ids={"A","B","C","D"};string[] names={"a_adc_count","b_adc_count","c_logic","d_logic"};
+   if(lanes.All(x=>x==null))throw new ArgumentException("Keine beobachteten Spuren.");
+   for(int lane=0;lane<4;lane++)if(lanes[lane]!=null){if(lanes[lane].Length!=count)throw new ArgumentException("Spurlaenge stimmt nicht mit Samplezahl ueberein.");if(lane>=2&&lanes[lane].Any(x=>x>1))throw new ArgumentException("Digitale Rohspur enthaelt Werte ausserhalb 0/1.");}
+   string suppliedRate=sampleRate.ToString("R",CultureInfo.InvariantCulture);decimal rate;try{rate=decimal.Parse(suppliedRate,NumberStyles.Float,CultureInfo.InvariantCulture);}catch(OverflowException){throw new ArgumentException("Abtastrate ausserhalb des darstellbaren Bereichs.");}
+   if(rate<=0)throw new ArgumentException("Abtastrate ausserhalb des darstellbaren Bereichs.");
+   long Tick(int index){try{return checked((long)decimal.Round((decimal)index*1000000000000m/rate,0,MidpointRounding.ToEven));}catch(OverflowException){throw new ArgumentException("Zeitachse ist ausserhalb des darstellbaren 64-Bit-Pikosekundenbereichs.");}}
+   long last=Tick(count-1);
+   string full=Path.GetFullPath(path);if(!string.Equals(Path.GetExtension(full),".vcd",StringComparison.OrdinalIgnoreCase))throw new ArgumentException("VCD-Zieldatei mit .vcd-Endung erforderlich.");
+   if(File.Exists(full)||Directory.Exists(full))throw new IOException("VCD-Ziel existiert bereits.");
+   string parent=Path.GetDirectoryName(full);if(!Directory.Exists(parent))throw new DirectoryNotFoundException("VCD-Zielordner fehlt.");
+   string temp=Path.Combine(parent,".ds213-vcd-"+Guid.NewGuid().ToString("N")+".tmp");bool created=false;
+   try{
+    using(var fs=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None)){created=true;
+     using(var w=new StreamWriter(fs,new UTF8Encoding(false),65536)){
+      w.NewLine="\n";w.WriteLine("$version DS213 Signalstudio raw observed samples $end");
+      w.WriteLine("$comment sample_count "+count.ToString(CultureInfo.InvariantCulture)+"; supplied_sample_rate_hz "+suppliedRate+"; source_sha256 "+sourceSha256.ToLowerInvariant()+"; ADC counts not volts; index zero is relative time zero; timing rounded to nearest ps $end");
+      w.WriteLine("$timescale 1 ps $end");w.WriteLine("$scope module ds213 $end");
+      for(int lane=0;lane<4;lane++)if(lanes[lane]!=null)w.WriteLine("$var wire "+(lane<2?"8":"1")+" "+ids[lane]+" "+names[lane]+" $end");
+      w.WriteLine("$upscope $end");w.WriteLine("$enddefinitions $end");w.WriteLine("#0");w.WriteLine("$dumpvars");
+      void Value(int lane,int index){byte v=lanes[lane][index];if(lane<2)w.WriteLine("b"+Convert.ToString(v,2).PadLeft(8,'0')+" "+ids[lane]);else w.WriteLine((v==0?"0":"1")+ids[lane]);}
+      for(int lane=0;lane<4;lane++)if(lanes[lane]!=null)Value(lane,0);w.WriteLine("$end");
+      long written=0;
+      for(int i=1;i<count;i++){
+       bool changed=false;for(int lane=0;lane<4;lane++)if(lanes[lane]!=null&&lanes[lane][i]!=lanes[lane][i-1]){changed=true;break;}
+       if(!changed)continue;long t=Tick(i);if(t<=written)throw new ArgumentException("Zeitpunkte sind nach Rundung nicht eindeutig.");w.WriteLine("#"+t.ToString(CultureInfo.InvariantCulture));written=t;
+       for(int lane=0;lane<4;lane++)if(lanes[lane]!=null&&lanes[lane][i]!=lanes[lane][i-1])Value(lane,i);
+      }
+      if(last>written)w.WriteLine("#"+last.ToString(CultureInfo.InvariantCulture));
+     }
+    }
+    // Same-directory atomic finalization, never replace an existing destination.
+    File.Move(temp,full);created=false;return last;
+   }finally{if(created&&File.Exists(temp))File.Delete(temp);}
+  }
+
   // The display is a lossless min/max envelope per bucket, never averaged
   // samples. Decoding continues to consume the untouched source arrays.
   public static SignalOverviewLane[] Overview(byte[] a,byte[] b,byte[] c,byte[] d,int start,int endExclusive,int bucketCount){

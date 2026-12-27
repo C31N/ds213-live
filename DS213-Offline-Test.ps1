@@ -16,6 +16,7 @@ $tests=@(
     @{File='tests/CanDlc.Tests.ps1'; Markers=@('DS213_CAN_DLC_26_CASES_OK')},
     @{File='tests/EchoBuf.Tests.ps1'; Markers=@('DS213_ECHO_BUF_IMPORT_OK','DS213_ECHO_BUF_7_BAD_CASES_REJECTED','DS213_ECHO_BUF_ANALOG_NOT_INFERRED')},
     @{File='tests/SignalOverview.Tests.ps1'; Markers=@('DS213_SIGNAL_OVERVIEW_OK','DS213_SIGNAL_OVERVIEW_GUI_OK')},
+    @{File='tests/VcdExport.Tests.ps1'; Markers=@('DS213_RAW_VCD_19_CHECKS_OK','DS213_VCD_GUI_RAW_EXPORT_AND_SOURCE_SWITCH_OK')},
     @{File='tests/MixedCsvPreservation.Tests.ps1'; Markers=@('DS213_MIXED_CSV_PRESERVATION_OK')},
     @{File='tests/EchoCsv.Tests.ps1'; Markers=@('DS213_ECHO_CSV_IMPORT_OK','DS213_ECHO_CSV_10_BAD_CASES_REJECTED')},
     @{File='tests/BafangDlc.Tests.ps1'; Markers=@('DS213_BAFANG_CLASSIC_DLC_PROFILE_OK')},

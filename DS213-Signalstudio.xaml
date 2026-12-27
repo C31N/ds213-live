@@ -16,6 +16,7 @@
     <Button Name="Estimate" Content="Bitzeit schätzen" IsEnabled="False"/>
     <Button Name="SaveCsv" Content="Frames als CSV." IsEnabled="False"/>
     <Button Name="SaveJson" Content="Frames als JSON." IsEnabled="False"/>
+    <Button Name="SaveVcd" Content="Rohsignal als VCD" IsEnabled="False" ToolTip="Alle aufgezeichneten Spuren; nur mit ausdruecklich verifizierter Abtastrate."/>
    </WrapPanel>
    <TextBlock Name="SourceInfo" Text="Noch kein Signal geladen." TextWrapping="Wrap" Foreground="#A8B9D2" Margin="0,1,0,10"/>
   </StackPanel>

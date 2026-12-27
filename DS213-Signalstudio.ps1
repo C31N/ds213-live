@@ -1,12 +1,12 @@
 [CmdletBinding()]
-param([string]$Path,[switch]$SelfTest,[switch]$CanSelfTest,[switch]$BafangCanSelfTest,[switch]$SourceSwitchSelfTest,[switch]$OverviewSelfTest)
+param([string]$Path,[switch]$SelfTest,[switch]$CanSelfTest,[switch]$BafangCanSelfTest,[switch]$SourceSwitchSelfTest,[switch]$OverviewSelfTest,[switch]$VcdSelfTest)
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName PresentationFramework,PresentationCore,WindowsBase
 . (Join-Path $PSScriptRoot 'DS213-Recording.ps1')
 . (Join-Path $PSScriptRoot 'DS213-Protocol.ps1')
 [xml]$x=Get-Content -LiteralPath (Join-Path $PSScriptRoot 'DS213-Signalstudio.xaml') -Raw
 $window=[Windows.Markup.XamlReader]::Load([Xml.XmlNodeReader]::new($x))
-$ui=@{};foreach($n in 'OpenCapture','Decode','Estimate','ShowOverview','SaveCsv','SaveJson','SourceInfo','Protocol','Channel','Samples','Invert','UartOptions','DataBits','Parity','Stops','SampleRate','BaudRate','AnalogOptions','AnalogLow','AnalogHigh','Hint','Summary','Details','Events','Status','FilterPanel','FilterChannel','FilterValidity','FilterId','FilterData','ApplyFilter','ResetFilter','FilterInfo','BafangCan'){$ui[$n]=$window.FindName($n);if(!$ui[$n]){throw "UI fehlt: $n"}}
+$ui=@{};foreach($n in 'OpenCapture','Decode','Estimate','ShowOverview','SaveCsv','SaveJson','SaveVcd','SourceInfo','Protocol','Channel','Samples','Invert','UartOptions','DataBits','Parity','Stops','SampleRate','BaudRate','AnalogOptions','AnalogLow','AnalogHigh','Hint','Summary','Details','Events','Status','FilterPanel','FilterChannel','FilterValidity','FilterId','FilterData','ApplyFilter','ResetFilter','FilterInfo','BafangCan'){$ui[$n]=$window.FindName($n);if(!$ui[$n]){throw "UI fehlt: $n"}}
 $script:signal=$null;$script:events=@();$script:report=$null
 function Clear-Result {
  $script:events=@();$script:report=$null;$ui.Events.ItemsSource=$null;$ui.SaveCsv.IsEnabled=$false;$ui.SaveJson.IsEnabled=$false
@@ -97,15 +97,15 @@ function New-OverviewWindow($signal,$event,$owner){
  $state
 }
 function Load-Signal([string]$file){
- Clear-Result;Reset-FilterFields;$script:signal=$null;$ui.Decode.IsEnabled=$false;$ui.Estimate.IsEnabled=$false;$ui.ShowOverview.IsEnabled=$false;$ui.SourceInfo.Text='Noch kein Signal geladen.'
+ Clear-Result;Reset-FilterFields;$script:signal=$null;$ui.Decode.IsEnabled=$false;$ui.Estimate.IsEnabled=$false;$ui.ShowOverview.IsEnabled=$false;$ui.SaveVcd.IsEnabled=$false;$ui.SourceInfo.Text='Noch kein Signal geladen.'
  # Capture-specific assumptions are not inherited from a previous file.
  Update-SourceChannels
  foreach($name in 'Samples','SampleRate','BaudRate','AnalogLow','AnalogHigh'){$ui[$name].Text=''}
  $ui.Invert.IsChecked=$false;$ui.DataBits.SelectedIndex=3;$ui.Parity.SelectedIndex=0;$ui.Stops.SelectedIndex=0;$ui.BafangCan.IsChecked=$false
  $script:signal=Import-Ds213SignalWindow $file
  Update-SourceChannels
- $ui.SourceInfo.Text=("{0} â€¢ {1} Samples â€¢ {2}" -f [IO.Path]::GetFileName($file),$script:signal.Count,$(if($script:signal.Format -ceq "ds213.raw-pair.v1"){"A/B Rohdaten"}elseif($script:signal.Format -ceq "ds213.raw-mixed.v1"){"A/B/C/D gemeinsam"}elseif($script:signal.Format -ceq "echo-csv-v1"){"ECHO CSV: C/D, A/B Rohcounts; Zeitbasis nur Beschriftung"}elseif($script:signal.Format -ceq "echo-buf-v1"){"ECHO BUF: C/D, A/B Rohcounts; Zeitbasis nicht verifiziert"}elseif($script:signal.Format -ceq "mixed-csv"){"CSV: C/D, A/B Rohcounts; keine verifizierten Einstellungen"}else{"C/D CSV"}))
- $ui.Decode.IsEnabled=$ui.Channel.IsEnabled;$ui.Estimate.IsEnabled=$ui.Channel.IsEnabled;$ui.ShowOverview.IsEnabled=$true
+ $ui.SourceInfo.Text=("{0} • {1} Samples • {2}" -f [IO.Path]::GetFileName($file),$script:signal.Count,$(if($script:signal.Format -ceq "ds213.raw-pair.v1"){"A/B Rohdaten"}elseif($script:signal.Format -ceq "ds213.raw-mixed.v1"){"A/B/C/D gemeinsam"}elseif($script:signal.Format -ceq "echo-csv-v1"){"ECHO CSV: C/D, A/B Rohcounts; Zeitbasis nur Beschriftung"}elseif($script:signal.Format -ceq "echo-buf-v1"){"ECHO BUF: C/D, A/B Rohcounts; Zeitbasis nicht verifiziert"}elseif($script:signal.Format -ceq "mixed-csv"){"CSV: C/D, A/B Rohcounts; keine verifizierten Einstellungen"}else{"C/D CSV"}))
+ $ui.Decode.IsEnabled=$ui.Channel.IsEnabled;$ui.Estimate.IsEnabled=$ui.Channel.IsEnabled;$ui.ShowOverview.IsEnabled=$true;Update-VcdAvailability
  $ui.Status.Text='Neue Aufnahme: Bitzeit und ggf. ADC-Schwellen ausdruecklich einstellen.'
 }
 function Number([string]$s,[string]$name){
@@ -113,6 +113,16 @@ function Number([string]$s,[string]$name){
  $n=0.0
  if(![double]::TryParse($s.Trim().Replace(',','.'),[Globalization.NumberStyles]::AllowDecimalPoint,[Globalization.CultureInfo]::InvariantCulture,[ref]$n) -or ![double]::IsFinite($n) -or $n -le 0){throw "$name muss positiv sein."}
  return $n
+}
+function Update-VcdAvailability {
+ $ready=$false
+ if($script:signal){try{$rate=Number $ui.SampleRate.Text 'Abtastrate';$ready=$rate -gt 0 -and $rate -le 1e12}catch{}}
+ $ui.SaveVcd.IsEnabled=$ready
+}
+function Save-RawVcd([string]$file){
+ if(!$script:signal){throw 'Kein Signal geladen.'}
+ $rate=Number $ui.SampleRate.Text 'Abtastrate';if($rate -le 0){throw 'VCD benoetigt eine ausdruecklich verifizierte Abtastrate.'}
+ Export-Ds213SignalVcd -Window $script:signal -Path $file -SampleRateHz $rate
 }
 function Reset-FilterFields {
  $ui.FilterChannel.SelectedIndex=0;$ui.FilterValidity.SelectedIndex=0;$ui.FilterId.Text='';$ui.FilterData.Text=''
@@ -160,14 +170,14 @@ function Decode-Signal {
   $script:events=@(Read-Ds213SignalWindow -Window $script:signal -Protocol $protocol -Channel $channel -SamplesPerBit $spb -SampleRateHz $sampleRate -DataBits ($ui.DataBits.SelectedIndex+5) -Parity (@('None','Even','Odd')[$ui.Parity.SelectedIndex]) -StopBits ($ui.Stops.SelectedIndex+1) -Invert:([bool]$ui.Invert.IsChecked) -AnalogLow $lo -AnalogHigh $hi)
   $valid=@($script:events|Where-Object Valid).Count;$bad=$script:events.Count-$valid
   $ui.Events.ItemsSource=$script:events
-  $ui.Summary.Text="{0} Ereignisse â€¢ {1} vollstÃ¤ndig gÃ¼ltig â€¢ {2} Fehler/unvollstÃ¤ndig" -f $script:events.Count,$valid,$bad
-  $ui.Details.Text=("{0:F3} Samples/Bit. {1}" -f $spb,$(if($sampleRate -gt 0){'Zeiten relativ aus der eingegebenen Abtastrate.'}else{'Keine bestÃ¤tigte Abtastrate: Zeitspalten leer.'}))
-  $ui.Status.Text=if(!$script:events.Count){'Kein vollstÃ¤ndig erkennbarer Start â€“ Pegel, Bitrate und erfasste Fenster prÃ¼fen.'}elseif($protocol -eq 'Can'){'CAN: CRC, ACK und Format getrennt geprÃ¼ft. CAN FD wird nicht als klassisches CAN ausgegeben.'}else{'UART: Daten werden nur fÃ¼r vollstÃ¤ndig gÃ¼ltige Zeichen angezeigt.'}
+  $ui.Summary.Text="{0} Ereignisse • {1} vollständig gültig • {2} Fehler/unvollständig" -f $script:events.Count,$valid,$bad
+  $ui.Details.Text=("{0:F3} Samples/Bit. {1}" -f $spb,$(if($sampleRate -gt 0){'Zeiten relativ aus der eingegebenen Abtastrate.'}else{'Keine bestätigte Abtastrate: Zeitspalten leer.'}))
+  $ui.Status.Text=if(!$script:events.Count){'Kein vollständig erkennbarer Start – Pegel, Bitrate und erfasste Fenster prüfen.'}elseif($protocol -eq 'Can'){'CAN: CRC, ACK und Format getrennt geprüft. CAN FD wird nicht als klassisches CAN ausgegeben.'}else{'UART: Daten werden nur für vollständig gültige Zeichen angezeigt.'}
   $summary=if($protocol -eq 'Can'){@(Get-Ds213CanSummary $script:events)}else{@(Get-Ds213UartBursts $script:events)}
   if($protocol -eq 'Can'){
-      $ui.Details.Text+=' â€¢ '+$summary.Count+' beobachtete IDs/Rahmenarten.'
+      $ui.Details.Text+=' • '+$summary.Count+' beobachtete IDs/Rahmenarten.'
   }else{
-      $ui.Details.Text+=' â€¢ '+$summary.Count+' beobachtete Zeichenfolgen (3,5 Bit Leerlauf; keine bestÃ¤tigten Anwendungsrahmen).'
+      $ui.Details.Text+=' • '+$summary.Count+' beobachtete Zeichenfolgen (3,5 Bit Leerlauf; keine bestätigten Anwendungsrahmen).'
   }
   $script:report=New-Ds213ProtocolReport -Window $script:signal -Protocol $protocol -Channel $channel -SamplesPerBit $spb -SampleRateHz $sampleRate -Baud $baud -Invert ([bool]$ui.Invert.IsChecked) -DataBits ($ui.DataBits.SelectedIndex+5) -Parity (@('None','Even','Odd')[$ui.Parity.SelectedIndex]) -StopBits ($ui.Stops.SelectedIndex+1) -AnalogLow $lo -AnalogHigh $hi -Events $script:events -Summary @($summary)
   if($protocol -eq 'Can' -and [bool]$ui.BafangCan.IsChecked){
@@ -200,11 +210,11 @@ $ui.Estimate.Add_Click({
   if(!$script:signal){return}
   $protocol=if($ui.Protocol.SelectedIndex -eq 1){'Can'}else{'Uart'}
   $channel=@('C','D','Both','A','B','AnalogBoth','A-B')[$ui.Channel.SelectedIndex]
-  if($channel -in 'Both','AnalogBoth'){throw 'FÃ¼r die BitzeitschÃ¤tzung eine einzelne Spur auswÃ¤hlen.'}
+  if($channel -in 'Both','AnalogBoth'){throw 'Für die Bitzeitschätzung eine einzelne Spur auswählen.'}
   $lo=$null;$hi=$null
   if($ui.Channel.SelectedIndex -ge 3){$l=0;$h=0;if(![int]::TryParse($ui.AnalogLow.Text,[ref]$l) -or ![int]::TryParse($ui.AnalogHigh.Text,[ref]$h)){throw 'Bitte zwei ganze ADC-Schwellen eingeben.'};$lo=$l;$hi=$h}
   $candidates=@(Find-Ds213SignalTiming -Window $script:signal -Channel $channel -Protocol $protocol -AnalogLow $lo -AnalogHigh $hi)
-  $ui.Status.Text=if(!$candidates.Count){'Zu wenige regelmÃ¤ÃŸige Flanken fÃ¼r eine Bitzeit-Hypothese.'}else{ 'MÃ¶gliche Samples/Bit (keine automatische Wahl): '+(($candidates|ForEach-Object {'{0:F1} ({1}/{2} FlankenabstÃ¤nde)' -f $_.SamplesPerBit,$_.MatchingIntervals,$_.ObservedIntervals}) -join ' â€¢ ')}
+  $ui.Status.Text=if(!$candidates.Count){'Zu wenige regelmäßige Flanken für eine Bitzeit-Hypothese.'}else{ 'Mögliche Samples/Bit (keine automatische Wahl): '+(($candidates|ForEach-Object {'{0:F1} ({1}/{2} Flankenabstände)' -f $_.SamplesPerBit,$_.MatchingIntervals,$_.ObservedIntervals}) -join ' • ')}
  }catch{$ui.Status.Text=$_.Exception.Message}
 })
 
@@ -217,6 +227,7 @@ function Invalidate-Settings {
  }
 }
 foreach($name in 'Samples','SampleRate','BaudRate','AnalogLow','AnalogHigh'){$ui[$name].Add_TextChanged({Invalidate-Settings})}
+$ui.SampleRate.Add_TextChanged({Update-VcdAvailability})
 foreach($name in 'DataBits','Parity','Stops'){$ui[$name].Add_SelectionChanged({Invalidate-Settings})}
 $ui.BafangCan.Add_Checked({Invalidate-Settings});$ui.BafangCan.Add_Unchecked({Invalidate-Settings});
 $ui.Invert.Add_Checked({Invalidate-Settings});$ui.Invert.Add_Unchecked({Invalidate-Settings})
@@ -225,9 +236,20 @@ function Show-Export([bool]$json){
  if($dlg.ShowDialog($window)){try{Save-Frames $dlg.FileName $json;$ui.Status.Text='Auswertung exportiert.'}catch{$ui.Status.Text=$_.Exception.Message}}
 }
 $ui.SaveCsv.Add_Click({Show-Export $false});$ui.SaveJson.Add_Click({Show-Export $true})
+$ui.SaveVcd.Add_Click({
+ $dlg=[Microsoft.Win32.SaveFileDialog]::new();$dlg.Filter='VCD (*.vcd)|*.vcd';$dlg.DefaultExt='.vcd';$dlg.AddExtension=$true
+ if($dlg.ShowDialog($window)){try{$null=Save-RawVcd $dlg.FileName;$ui.Status.Text='Rohsignal als VCD exportiert; Zeit relativ aus eingegebener Abtastrate.'}catch{$ui.Status.Text=$_.Exception.Message}}
+})
 $ui.ApplyFilter.Add_Click({Apply-ResultFilter});$ui.ResetFilter.Add_Click({Reset-FilterFields;Apply-ResultFilter})
 Update-SourceChannels
 if($Path){Load-Signal $Path}
+if($VcdSelfTest){
+ if(!$Path){throw 'VCD-Selbsttest benoetigt Rohsignal.'}
+ if($ui.SaveVcd.IsEnabled){throw 'VCD ohne Abtastrate aktiv.'}
+ $ui.SampleRate.Text='8000';if(!$ui.SaveVcd.IsEnabled){throw 'VCD mit Rate nicht aktiv.'}
+ $dir=Join-Path ([IO.Path]::GetTempPath()) ('ds213-vcd-ui-'+[Guid]::NewGuid().ToString('N'));$null=[IO.Directory]::CreateDirectory($dir)
+ try{$file=Join-Path $dir 'raw.vcd';$r=Save-RawVcd $file;if(!$r.Ok -or ![IO.File]::Exists($file)){throw 'VCD GUI Export fehlgeschlagen.'};$ui.SampleRate.Text='';if($ui.SaveVcd.IsEnabled){throw 'VCD ohne Rate weiterhin aktiv.'};$ui.SampleRate.Text='8000';Load-Signal $Path;if($ui.SaveVcd.IsEnabled -or $ui.SampleRate.Text){throw 'Alte Abtastrate uebernommen.'};'DS213_VCD_GUI_RAW_EXPORT_AND_SOURCE_SWITCH_OK'}finally{if([IO.File]::Exists($file)){[IO.File]::Delete($file)};[IO.Directory]::Delete($dir,$false)};return
+}
 if($BafangCanSelfTest){
  if(!$Path){throw 'Bafang-Test benoetigt rekonstruierte CSV-Datei.'}
  $ui.Protocol.SelectedIndex=1;$ui.BafangCan.IsChecked=$true;$ui.Samples.Text='8';Decode-Signal
@@ -243,7 +265,7 @@ if($BafangCanSelfTest){
  'DS213_BAFANG_GUI_OK';return
 }
 if($CanSelfTest){
- if(!$Path){throw 'CAN-Selbsttest benÃ¶tigt synthetische CSV-Datei.'}
+ if(!$Path){throw 'CAN-Selbsttest benötigt synthetische CSV-Datei.'}
  $ui.Protocol.SelectedIndex=1;$ui.Samples.Text='8';Decode-Signal
  if($script:events.Count -ne 1 -or !$script:events[0].Valid -or $script:events[0].Identifier -ne 0x123 -or $script:events[0].DataHex -ne '12 34 FF 00'){throw ('Signalstudio CAN fehlgeschlagen: '+$ui.Status.Text)}
  $ui.FilterId.Text='0x123';$ui.FilterData.Text='34 FF';$ui.ApplyFilter.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
@@ -349,7 +371,7 @@ if($SelfTest){
   'DS213_REPORT_PROVENANCE_AND_STALE_EXPORT_OK'
 
   $ui.Channel.SelectedIndex=0;$ui.Estimate.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
-  if($ui.Status.Text -notmatch 'MÃ¶gliche Samples/Bit'){throw 'Bitzeit-SchÃ¤tzung in GUI fehlt.'}
+  if($ui.Status.Text -notmatch 'Mögliche Samples/Bit'){throw 'Bitzeit-Schätzung in GUI fehlt.'}
   . (Join-Path $PSScriptRoot 'DS213-Recording.ps1')
   $raw=[byte[]]@(foreach($bit in $c){for($k=0;$k -lt 8;$k++){if($bit){170}else{80}}})
   $analog=Join-Path $dir 'analog.ds213rec'
@@ -363,7 +385,7 @@ if($SelfTest){
 
   $bad=Join-Path $dir 'bad.csv';[IO.File]::WriteAllText($bad,"sample_index,c_logic,d_logic`r`n0,1,1`r`n2,0,1`r`n")
   $rejected=$false;try{Load-Signal $bad}catch{$rejected=$true}
-  if(!$rejected -or $ui.Decode.IsEnabled -or $ui.SaveCsv.IsEnabled){throw 'CSV-LÃ¼cke nicht abgewiesen.'}
+  if(!$rejected -or $ui.Decode.IsEnabled -or $ui.SaveCsv.IsEnabled){throw 'CSV-Lücke nicht abgewiesen.'}
   'DS213_SIGNALSTUDIO_UI_AND_EXPORT_OK'
  }finally{
    $actual=Get-Item -LiteralPath $dir
