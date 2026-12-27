@@ -11,6 +11,7 @@ $tests=@(
     @{File='tests/FiniteTiming.Tests.ps1'; Markers=@('DS213_FINITE_TIMING_10_CHECKS_OK')},
     @{File='tests/ProtocolExport.Tests.ps1'; Markers=@('DS213_ATOMIC_PROTOCOL_EXPORT_8_CHECKS_OK')},
     @{File='tests/LogicDecode.Tests.ps1'; Markers=@('DS213_UART_AND_I2C_DECODE_OK')},
+    @{File='tests/I2cAddress.Tests.ps1'; Markers=@('DS213_I2C_ADDRESS_GUI_OK','DS213_I2C_ADDRESS_16_CHECKS_OK')},
     @{File='tests/SerialCan.Tests.ps1'; Markers=@('DS213_UART_EXTENDED_FORMATS_OK','DS213_CLASSIC_CAN_FRAME_AND_ERRORS_OK','DS213_SIGNAL_CLI_AND_CAN_GUI_OK','DS213_ANALOG_UART_AND_DIFFERENTIAL_CAN_OK','DS213_BIT_TIMING_HYPOTHESES_OK','DS213_REPORT_SOURCE_PROVENANCE_OK','DS213_BAFANG_PASSIVE_PROFILE_OK')},
     @{File='tests/UartRecovery.Tests.ps1'; Markers=@('DS213_UART_RECOVERY_11_CASES_OK')},
     @{File='tests/CanDlc.Tests.ps1'; Markers=@('DS213_CAN_DLC_26_CASES_OK')},

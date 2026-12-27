@@ -258,3 +258,7 @@ automatisch wiederholt; unvollständige/leere Blöcke werden verworfen.
 ## Bafang-Auswertung: lückenlose Zuordnung
 
 Der experimentelle passive CAN-Filter übernimmt nur korrekt typisierte, bestätigte Decoder-Frames. Boolesche Flags, DLC, tatsächliche Länge, Kennung, Sampleindex und vorhandene Zeitangabe werden ohne stilles Runden oder String-Umwandlung geprüft. `TotalFrameCount` entspricht `DecodedCount + CandidateCount + UnclassifiedFrameCount`; der bisherige `OtherFrameCount` enthält weiterhin Kandidaten und nicht zugeordnete Frames zusammen. Hoch-DLC bleibt ausdrücklich hypothetisch. Keine echte Hardwarekalibrierung, keine Sendefunktion, kein Hersteller-Nachweis.
+
+## I2C-Adressauswertung
+
+Der bisherige CLI-Name `I2c7` bleibt zur Kompatibilitaet erhalten. Die passive Auswertung unterscheidet 7-Bit-Adressen, 10-Bit-Praefixe, vollstaendige Adressen und wiederholte Lese-STARTs. `Byte` ist weiterhin das beobachtete Rohbyte; `AddressBits`, `Address` und `Direction` sind separate Informationen. Ein 10-Bit-Lese-Praefix ohne vorher beobachtete und quittierte Schreibadresse bleibt unbekannt. NACK, fehlende Adressbytes und unklare Flanken werden nicht als erfolgreiche Adressierung behandelt. Quelle: NXP UM10204 Rev. 7, Abschnitt 3.1.11, https://www.nxp.com/docs/en/user-guide/UM10204.pdf. Nur offline geprueft, keine echte Busmessung.

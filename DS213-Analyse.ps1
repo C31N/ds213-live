@@ -250,10 +250,11 @@ function Decode-CurrentWindow {
         }
         if(!$events.Count){$ui.DecodeResults.Text='Keine auswertbaren Ereignisse in diesem Block.';return}
         $ui.DecodeResults.Text=(@(foreach($e in $events){
-            $value=if($e.Status -eq 'Address'){'7 Bit: 0x{0:X2} {1}' -f ($e.Byte -shr 1),$(if($e.Byte -band 1){'Lesen'}else{'Schreiben'})}
+            $value=if($e.Status -in 'Address','Address10','Address10Read'){'{0} Bit: 0x{1:X} {2} (Rohbyte 0x{3:X2})' -f $e.AddressBits,$e.Address,$(if($e.Direction -eq 'Read'){'Lesen'}else{'Schreiben'}),$e.Byte}
+                   elseif($e.Status -in 'Address10Header','Address10Unresolved'){'10-Bit-Praefix 0x{0:X2}; Adresse noch nicht bekannt' -f $e.Byte}
                    elseif($null -ne $e.Byte){'0x{0:X2}' -f $e.Byte}else{''}
             $ack=if($null -ne $e.Ack){if($e.Ack){'ACK'}else{'NACK'}}else{''}
-            $names=@{Start='Start';Stop='Stopp';Restart='Wiederholter Start';Address='Adresse';Byte='Daten';Open='Kein Stopp im Block';Partial='Unvollständig';Ambiguous='Flanken nicht auflösbar';FramingError='Stoppbit fehlerhaft';SpiFrame='SPI-Rahmen';SpiAmbiguous='SPI: Flanken zu dicht oder mehrdeutig';SpiIncomplete='SPI: kein vollständiges Byte';SpiOpen='SPI: CS endet nicht im Block';SpiNoFrame='SPI: kein begrenzter CS-Rahmen'}
+            $names=@{Start='Start';Stop='Stopp';Restart='Wiederholter Start';Address='Adresse';Address10Header='10-Bit-Praefix';Address10='10-Bit-Adresse';Address10Read='10-Bit-Leseadresse';Address10Unresolved='10-Bit-Adresse unbekannt';Address10Incomplete='10-Bit-Adresse unvollst.';UnaddressedByte='Rohbyte ohne Adresse';Byte='Daten';Open='Kein Stopp im Block';Partial='Unvollständig';Ambiguous='Flanken nicht auflösbar';FramingError='Stoppbit fehlerhaft';SpiFrame='SPI-Rahmen';SpiAmbiguous='SPI: Flanken zu dicht oder mehrdeutig';SpiIncomplete='SPI: kein vollständiges Byte';SpiOpen='SPI: CS endet nicht im Block';SpiNoFrame='SPI: kein begrenzter CS-Rahmen'}
             $place=if($null -ne $e.End){'{0}–{1}' -f $e.Start,$e.End}else{[string]$e.Start}
             '{0,9}  {1,-25} {2} {3}' -f $place,$names[$e.Status],$value,$ack
         }) -join [Environment]::NewLine)
@@ -507,6 +508,11 @@ if($SelfTest){
         $ui.DecodePanel.IsExpanded=$true
         $ui.DecodeGo.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
         if(!$ui.DecodeResults.Text){throw 'Protokolldecoder hat keinen Status gemeldet.'}
+        if($env:DS213_TEST_I2C_FIXTURE -eq '1'){
+            $t=$ui.DecodeResults.Text
+            if($t -notmatch '10-Bit-Praefix' -or $t -notmatch '10 Bit: 0x255 Schreiben' -or $t -notmatch '10 Bit: 0x255 Lesen' -or $t -notmatch '0x7C' -or $t -match '7 Bit: 0x7A'){throw '10-Bit-Adresse oder Rohdaten in GUI falsch'}
+            'DS213_I2C_ADDRESS_GUI_OK'
+        }
         $ui.DecodeKind.SelectedIndex=4
         if($ui.SpiOptions.Visibility -ne 'Visible' -or $ui.BitStep.Visibility -ne 'Collapsed'){throw 'SPI-Eingabefelder falsch.'}
         $ui.DecodeGo.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))

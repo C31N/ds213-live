@@ -11,23 +11,33 @@ function Read-Ds213Uart8N1 {
         [pscustomobject]@{Start=$event.Start;Status=if($event.Valid){'Byte'}else{$event.Status};Byte=if($event.Valid){$event.Value}else{$null}}
     }
 }
+# Decode observed 7-bit and 10-bit I2C addresses, retaining each raw byte.
+# UM10204 §3.1.11: 10-bit read needs the earlier ACKed write address
+# in the same START/Repeated START transaction. Never infer low bits.
 function Read-Ds213I2c7 {
     param([byte[]]$Clock,[byte[]]$Data)
-    if($Clock.Count -ne $Data.Count -or $Clock.Count -gt 512 -or @($Clock.Where({$_ -gt 1})).Count -or @($Data.Where({$_ -gt 1})).Count){throw 'Ungültige I²C-Spuren.'}
-    $active=$false; $pending=-1; $bits=0; $value=0; $address=$false; $anchor=-1
+    if($Clock.Count -ne $Data.Count -or $Clock.Count -gt 512 -or @($Clock.Where({$_ -gt 1})).Count -or @($Data.Where({$_ -gt 1})).Count){throw 'Ungueltige I2C-Spuren.'}
+    function I2cEvent($at,$status,$byte=$null,$ack=$null,$addressBits=$null,$address=$null,$direction=$null) {
+        [pscustomobject][ordered]@{Start=$at;Status=$status;Byte=$byte;Ack=$ack;AddressBits=$addressBits;Address=$address;Direction=$direction}
+    }
+    $active=$false;$pending=-1;$bits=0;$value=0;$anchor=-1
+    $phase='none';$high=-1;$lastTen=$null
     for($i=1;$i -lt $Clock.Count;$i++){
-        $clockChange=$Clock[$i] -ne $Clock[$i-1]; $dataChange=$Data[$i] -ne $Data[$i-1]
+        $clockChange=$Clock[$i] -ne $Clock[$i-1];$dataChange=$Data[$i] -ne $Data[$i-1]
         if($clockChange -and $dataChange){
-            if($active){[pscustomobject]@{Start=$i;Status='Ambiguous';Byte=$null;Ack=$null};$active=$false}
+            if($active){I2cEvent $i 'Ambiguous';$active=$false}
+            $phase='none';$lastTen=$null;$high=-1
             continue
         }
         if($Clock[$i] -and !$clockChange -and $dataChange){
-            if($active -and $bits){[pscustomobject]@{Start=$anchor;Status='Partial';Byte=$null;Ack=$null}}
+            if($active -and $phase -eq 'low'){I2cEvent $(if($anchor -ge 0){$anchor}else{$i}) 'Address10Incomplete' $null $null 10 $null 'Write';$lastTen=$null}
+            elseif($active -and $bits){I2cEvent $anchor 'Partial';$lastTen=$null}
             if(!$Data[$i]){
-                [pscustomobject]@{Start=$i;Status=if($active){'Restart'}else{'Start'};Byte=$null;Ack=$null}
-                $active=$true;$address=$true
+                if(!$active){$lastTen=$null}
+                I2cEvent $i $(if($active){'Restart'}else{'Start'})
+                $active=$true;$phase='address';$high=-1
             }elseif($active){
-                [pscustomobject]@{Start=$i;Status='Stop';Byte=$null;Ack=$null};$active=$false
+                I2cEvent $i 'Stop';$active=$false;$phase='none';$lastTen=$null;$high=-1
             }
             $pending=-1;$bits=0;$value=0;$anchor=-1
             continue
@@ -36,15 +46,46 @@ function Read-Ds213I2c7 {
         if($Clock[$i]){$pending=[int]$Data[$i];if(!$bits){$anchor=$i};continue}
         if($pending -lt 0){continue}
         if($bits -eq 8){
-            [pscustomobject]@{Start=$anchor;Status=if($address){'Address'}else{'Byte'};Byte=$value;Ack=($pending -eq 0)}
-            $bits=0;$value=0;$address=$false;$anchor=-1
+            $ack=($pending -eq 0)
+            if($phase -eq 'address'){
+                $direction=if($value -band 1){'Read'}else{'Write'}
+                if(($value -band 0xF8) -eq 0xF0){
+                    $high=($value -shr 1) -band 3
+                    if($direction -eq 'Write'){
+                        $lastTen=$null
+                        I2cEvent $anchor 'Address10Header' $value $ack 10 $null $direction
+                        $phase=if($ack){'low'}else{'unaddressed'}
+                    }elseif($null -ne $lastTen -and ($lastTen -shr 8) -eq $high){
+                        I2cEvent $anchor 'Address10Read' $value $ack 10 $lastTen $direction
+                        $phase=if($ack){'data'}else{'unaddressed'}
+                        if(!$ack){$lastTen=$null}
+                    }else{
+                        I2cEvent $anchor 'Address10Unresolved' $value $ack 10 $null $direction
+                        $lastTen=$null;$phase='unaddressed'
+                    }
+                }else{
+                    $lastTen=$null
+                    I2cEvent $anchor 'Address' $value $ack 7 ($value -shr 1) $direction
+                    $phase=if($ack){'data'}else{'unaddressed'}
+                }
+            }elseif($phase -eq 'low'){
+                $address=($high -shl 8) -bor $value
+                I2cEvent $anchor 'Address10' $value $ack 10 $address 'Write'
+                if($ack){$lastTen=$address;$phase='data'}else{$lastTen=$null;$phase='unaddressed'}
+            }else{
+                I2cEvent $anchor $(if($phase -eq 'data'){'Byte'}else{'UnaddressedByte'}) $value $ack
+            }
+            $bits=0;$value=0;$anchor=-1
         }else{
             $value=($value -shl 1) -bor $pending
             $bits++
         }
         $pending=-1
     }
-    if($active){[pscustomobject]@{Start=($Clock.Count-1);Status='Open';Byte=$null;Ack=$null}}
+    if($active){
+        if($phase -eq 'low'){I2cEvent $(if($anchor -ge 0){$anchor}else{$Clock.Count-1}) 'Address10Incomplete' $null $null 10 $null 'Write'}
+        I2cEvent ($Clock.Count-1) 'Open'
+    }
 }
 
 # Offline SPI on one acquired block. Chip-select thresholds are raw ADC counts.
