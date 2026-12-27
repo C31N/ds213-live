@@ -246,3 +246,9 @@ Nach dem Laden einer Aufnahme **Signal ansehen** anklicken. Die Vorschau zeigt a
 Signalstudio kann die vollständige geladene Aufnahme mit allen tatsächlich vorhandenen Kanälen exportieren, unabhängig von Protokoll, Filter und Zoom. C/D bleiben beobachtete 0/1-Pegel; A/B werden als 8-Bit-Rohcounts exportiert, **nicht als Volt oder abgeleitete Logik**. Es werden nur Änderungen gespeichert, der letzte Samplezeitpunkt bleibt auch bei konstantem Ende erhalten. Die Zeitachse ist relativ ab Sample 0, auf 1 Pikosekunde gerundet. VCD setzt eine **ausdrücklich verifizierte Abtastrate in Hz** voraus; ohne sie bleiben die bisherigen Rohdaten/CSV-Sampleindizes nutzbar und VCD ist gesperrt. Keine Rate aus Dateiname, ECHO-Beschriftung, Baudrate oder Zeitstempel erraten.
 
 Im Signalstudio: Aufnahme öffnen, verifizierte Abtastrate eingeben, **Rohsignal als VCD** anklicken. Datei in einem VCD-kompatiblen Waveform-Viewer öffnen. Alternativ lokal: `pwsh -File DS213-ExportVcd.ps1 -Path aufnahme.ds213rec -VcdPath aufnahme.vcd -SampleRateHz 8000` (8000 ist nur ein Eingabebeispiel, keine DS213-Konfiguration). Die Quelle wird nicht verändert. Existierende Zieldateien werden nicht überschrieben; Fertigstellung über eine temporäre Datei im Zielordner. Der Export enthält Herkunfts-SHA256 und die eingegebene Rate, keine echte Hardwarekalibrierung.
+
+Eine vollständig übertragene und bereits validierte Messaufnahme bleibt erhalten,
+wenn erst die anschließende USB-Statusabfrage fehlschlägt. Die Oberfläche
+kennzeichnet die verlorene Verbindung unabhängig vom erfolgreichen Messblock.
+Abgelaufene Aufträge werden nicht als erfolgreiche Aufnahme behandelt oder
+automatisch wiederholt; unvollständige/leere Blöcke werden verworfen.

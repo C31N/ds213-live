@@ -28,12 +28,17 @@ function Invoke-Ds213UiCycle {
         }
     }
     $capture=$null
-    if($Requested -and $Requested.Kind -eq 'Capture' -and (!$LocalRequest -or $LocalRequest.Active)){
-        try {
-            $capture=Read-Ds213Capture $CurrentDevice.Value
-            $msg=if($capture.Format -ceq 'ds213.raw-mixed.v1'){'Vollständiger A/B/C/D-Messblock übernommen.'}else{'Vollständiger A/B-Messblock übernommen.'}
-        } catch {
-            $ok=$false; $msg=$_.Exception.Message
+    if($Requested -and $Requested.Kind -eq 'Capture'){
+        if($LocalRequest -and !$LocalRequest.Active){
+            $ok=$false;$msg='Aufnahmeauftrag abgelaufen. Keine erneute Ausführung.'
+        } else {
+            try {
+                $capture=Read-Ds213Capture $CurrentDevice.Value
+                if($null -eq $capture){throw 'Kein vollständiger Messblock empfangen.'}
+                $msg=if($capture.Format -ceq 'ds213.raw-mixed.v1'){'Vollständiger A/B/C/D-Messblock übernommen.'}else{'Vollständiger A/B-Messblock übernommen.'}
+            } catch {
+                $capture=$null;$ok=$false; $msg=$_.Exception.Message
+            }
         }
     }
     try {
@@ -42,6 +47,11 @@ function Invoke-Ds213UiCycle {
     } catch {
         try {$null=Close-Ds213 -Device $CurrentDevice.Value} catch {}
         $CurrentDevice.Value=$null
+        # Acquisition and the later status/preview refresh are distinct.
+        # A complete, already validated block must survive a disconnected USB link.
+        if($capture -and $ok){
+            return [pscustomobject]@{Frame=[pscustomobject]@{State='Error'};CommandOk=$true;Capture=$capture;CommandMessage='Vollständiger Messblock übernommen. USB-Verbindung danach verloren; keine automatische Wiederholung.'}
+        }
         [pscustomobject]@{Frame=[pscustomobject]@{State='Error'};CommandOk=$false;CommandMessage='USB-Verbindung wird neu geprüft. Keine automatische Wiederholung.'}
     }
 }
