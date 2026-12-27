@@ -20,6 +20,7 @@ $tests=@(
     @{File='tests/MixedCsvPreservation.Tests.ps1'; Markers=@('DS213_MIXED_CSV_PRESERVATION_OK')},
     @{File='tests/EchoCsv.Tests.ps1'; Markers=@('DS213_ECHO_CSV_IMPORT_OK','DS213_ECHO_CSV_10_BAD_CASES_REJECTED')},
     @{File='tests/BafangDlc.Tests.ps1'; Markers=@('DS213_BAFANG_CLASSIC_DLC_PROFILE_OK')},
+    @{File='tests/BafangEvidence.Tests.ps1'; Markers=@('DS213_BAFANG_EVIDENCE_21_CHECKS_OK')},
     @{File='tests/LegacyUartRecovery.Tests.ps1'; Markers=@('DS213_LEGACY_UART_RECOVERY_OK')},
     @{File='DS213-Signalstudio.ps1'; Markers=@('DS213_SIGNALSTUDIO_UI_AND_EXPORT_OK','DS213_SIGNALSTUDIO_FILTERS_AND_FULL_EXPORT_OK','DS213_REPORT_PROVENANCE_AND_STALE_EXPORT_OK'); Args=@('-SelfTest')},
     @{File='DS213-Signalstudio.ps1'; Markers=@('DS213_SOURCE_SWITCH_OK'); Args=@('-SourceSwitchSelfTest')},

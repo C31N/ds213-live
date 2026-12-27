@@ -13,19 +13,32 @@ function Convert-Ds213BafangPayload {
   0x01F83100 {if($Data.Count -ne 4){return};[pscustomobject]@{Kind='TorqueSensor';TorqueRaw=(& $u16 0);CadenceRpm=[int]$Data[2];CounterRaw=[int]$Data[3]};break}
  }
 }
+# Decoded CAN descriptors must keep their wire types. Do not silently cast
+# arbitrary JSON/string/decimal values into trusted application telemetry.
+function Test-Ds213CanIntegral($Value,[long]$Min,[long]$Max){
+ if($Value -isnot [int] -and $Value -isnot [long] -and $Value -isnot [byte] -and $Value -isnot [uint16] -and $Value -isnot [uint32]){return $false}
+ return $Value -ge $Min -and $Value -le $Max
+}
 function Get-Ds213BafangCanTelemetry {
  param([object[]]$Events)
  $rows=[Collections.Generic.List[object]]::new()
  $candidates=[Collections.Generic.List[object]]::new()
  for($i=0;$i -lt $Events.Count;$i++){
   $e=$Events[$i]
-  if($e.Valid -ne $true -or $e.Extended -ne $true -or $e.Remote -ne $false -or $e.CrcOk -ne $true -or $e.Ack -ne $true -or $null -eq $e.Identifier){continue}
+  if($e.Valid -isnot [bool] -or $e.Extended -isnot [bool] -or $e.Remote -isnot [bool] -or $e.CrcOk -isnot [bool] -or $e.Ack -isnot [bool]){continue}
+  if(!$e.Valid -or !$e.Extended -or $e.Remote -or !$e.CrcOk -or !$e.Ack){continue}
+  if(!(Test-Ds213CanIntegral $e.Identifier 0 0x1fffffff) -or !(Test-Ds213CanIntegral $e.Start 0 ([int]::MaxValue))){continue}
+  if($e.IdentifierHex -isnot [string] -or $e.IdentifierHex -ine ([uint32]$e.Identifier).ToString('X8',[Globalization.CultureInfo]::InvariantCulture)){continue}
+  if($null -ne $e.TimeSeconds){
+   if($e.TimeSeconds -isnot [double] -and $e.TimeSeconds -isnot [float] -and $e.TimeSeconds -isnot [decimal] -and $e.TimeSeconds -isnot [int] -and $e.TimeSeconds -isnot [long]){continue}
+   if(![double]::IsFinite([double]$e.TimeSeconds) -or $e.TimeSeconds -lt 0){continue}
+  }
   if($e.Identifier -notin 0x02F83201,0x02F83200,0x02FF1200,0x01F83100){continue}
-  if($e.DataHex -notmatch '^[0-9A-Fa-f]{2}( [0-9A-Fa-f]{2}){0,7}$'){continue}
+  if($e.DataHex -isnot [string] -or $e.DataHex -notmatch '^[0-9A-Fa-f]{2}( [0-9A-Fa-f]{2}){0,7}$'){continue}
   [byte[]]$bytes=@($e.DataHex.Split(' ')|ForEach-Object {[Convert]::ToByte($_,16)})
   # Classic CAN separates the raw four-bit DLC from the actual byte count.
   # Codes 9..15 carry 8 bytes but the proprietary application meaning is unverified.
-  if($null -eq $e.Dlc -or $null -eq $e.PayloadLength -or $e.Dlc -lt 0 -or $e.Dlc -gt 15){continue}
+  if(!(Test-Ds213CanIntegral $e.Dlc 0 15) -or !(Test-Ds213CanIntegral $e.PayloadLength 0 8)){continue}
   if($e.PayloadLength -ne $bytes.Count -or [Math]::Min([int]$e.Dlc,8) -ne $bytes.Count){continue}
   $value=Convert-Ds213BafangPayload -Identifier $e.Identifier -Data $bytes
   if($null -eq $value){continue}
@@ -39,5 +52,5 @@ function Get-Ds213BafangCanTelemetry {
    $rows.Add([pscustomobject]$row)
   }
  }
- [pscustomobject]@{Profile='Bafang-M500-M600-community-v1';Source='https://github.com/OpenSourceEBike/Bafang_M500_M600/blob/main/CANBUS/readme.md';Scope='Observed broadcast telemetry only, experimental; not manufacturer specification or calibrated measuring instrument.';DecodedCount=$rows.Count;OtherFrameCount=($Events.Count-$rows.Count);Rows=@($rows.ToArray());CandidateCount=$candidates.Count;CandidateRows=@($candidates.ToArray())}
+ [pscustomobject]@{Profile='Bafang-M500-M600-community-v1';Source='https://github.com/OpenSourceEBike/Bafang_M500_M600/blob/main/CANBUS/readme.md';Scope='Observed broadcast telemetry only, experimental; not manufacturer specification or calibrated measuring instrument.';TotalFrameCount=$Events.Count;DecodedCount=$rows.Count;OtherFrameCount=($Events.Count-$rows.Count);UnclassifiedFrameCount=($Events.Count-$rows.Count-$candidates.Count);Rows=@($rows.ToArray());CandidateCount=$candidates.Count;CandidateRows=@($candidates.ToArray())}
 }

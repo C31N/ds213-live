@@ -182,7 +182,7 @@ function Decode-Signal {
   $script:report=New-Ds213ProtocolReport -Window $script:signal -Protocol $protocol -Channel $channel -SamplesPerBit $spb -SampleRateHz $sampleRate -Baud $baud -Invert ([bool]$ui.Invert.IsChecked) -DataBits ($ui.DataBits.SelectedIndex+5) -Parity (@('None','Even','Odd')[$ui.Parity.SelectedIndex]) -StopBits ($ui.Stops.SelectedIndex+1) -AnalogLow $lo -AnalogHigh $hi -Events $script:events -Summary @($summary)
   if($protocol -eq 'Can' -and [bool]$ui.BafangCan.IsChecked){
     $app=Get-Ds213BafangCanTelemetry $script:events; $script:report.Application=$app
-    $ui.Details.Text+=' | Bafang: '+$app.DecodedCount+' interpretierte Telemetrieframes (experimentell). JSON enthaelt alle Zuordnungen.'
+    $ui.Details.Text+=' | Bafang: '+$app.DecodedCount+' interpretierte Telemetrieframes (experimentell), '+$app.UnclassifiedFrameCount+' nicht zugeordnet. JSON enthaelt alle Zuordnungen.'
     if($app.CandidateCount -gt 0){$ui.Details.Text+=(" | {0} Hoch-DLC-Kandidaten, Bedeutung unbestaetigt (separat im JSON)." -f $app.CandidateCount)}
     $last=@($app.Rows|Where-Object {$_.Telemetry.Kind -eq 'ControllerStatus'})|Select-Object -Last 1
     if($last){$t=$last.Telemetry;$ui.Details.Text+=(' | zuletzt: {0:F2} km/h; {1:F2} V; Strom-Rohwert {2}.' -f $t.SpeedKmh,$t.VoltageV,$t.CurrentRaw)}

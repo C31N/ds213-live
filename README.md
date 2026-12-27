@@ -254,3 +254,7 @@ wenn erst die anschließende USB-Statusabfrage fehlschlägt. Die Oberfläche
 kennzeichnet die verlorene Verbindung unabhängig vom erfolgreichen Messblock.
 Abgelaufene Aufträge werden nicht als erfolgreiche Aufnahme behandelt oder
 automatisch wiederholt; unvollständige/leere Blöcke werden verworfen.
+
+## Bafang-Auswertung: lückenlose Zuordnung
+
+Der experimentelle passive CAN-Filter übernimmt nur korrekt typisierte, bestätigte Decoder-Frames. Boolesche Flags, DLC, tatsächliche Länge, Kennung, Sampleindex und vorhandene Zeitangabe werden ohne stilles Runden oder String-Umwandlung geprüft. `TotalFrameCount` entspricht `DecodedCount + CandidateCount + UnclassifiedFrameCount`; der bisherige `OtherFrameCount` enthält weiterhin Kandidaten und nicht zugeordnete Frames zusammen. Hoch-DLC bleibt ausdrücklich hypothetisch. Keine echte Hardwarekalibrierung, keine Sendefunktion, kein Hersteller-Nachweis.
