@@ -32,6 +32,7 @@ $tests=@(
     @{File='tests/Trigger.Tests.ps1'; Markers=@('DS213_TRIGGER_READBACK_AND_GATES_OK')},
     @{File='tests/Worker.Tests.ps1'; Markers=@('USB_WORKER_RECOVERY_OK')},
     @{File='tests/CaptureDisconnect.Tests.ps1'; Markers=@('DS213_CAPTURE_DISCONNECT_8_CHECKS_OK')},
+    @{File='tests/ControlReadback.Tests.ps1'; Markers=@('DS213_CONTROL_READBACK_11_CHECKS_OK')},
     @{File='DS213-Dashboard.ps1'; Markers=@('DS213_DASHBOARD_SELFTEST_OK'); Args=@('-SelfTest')}
 )
 try {

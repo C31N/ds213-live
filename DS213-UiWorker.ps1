@@ -52,6 +52,13 @@ function Invoke-Ds213UiCycle {
         if($capture -and $ok){
             return [pscustomobject]@{Frame=[pscustomobject]@{State='Error'};CommandOk=$true;Capture=$capture;CommandMessage='Vollständiger Messblock übernommen. USB-Verbindung danach verloren; keine automatische Wiederholung.'}
         }
+        # Set-Ds213Control confirms by actual readback. A later preview failure
+        # must neither undo that result nor imply that a fresh status is known.
+        if($write){
+            $message=if($ok){'Einstellung bestätigt. USB-Verbindung danach verloren; keine automatische Wiederholung.'}
+                else{'Einstellung nicht bestätigt. USB-Verbindung danach verloren; keine automatische Wiederholung.'}
+            return [pscustomobject]@{Frame=[pscustomobject]@{State='Error'};CommandOk=$ok;CommandMessage=$message}
+        }
         [pscustomobject]@{Frame=[pscustomobject]@{State='Error'};CommandOk=$false;CommandMessage='USB-Verbindung wird neu geprüft. Keine automatische Wiederholung.'}
     }
 }

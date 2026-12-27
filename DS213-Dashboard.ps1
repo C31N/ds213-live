@@ -401,6 +401,7 @@ function Finish-LocalRequest($Pending,$Result,[bool]$Simulation=$false){
     $response=[ordered]@{Ok=[bool]$Result.CommandOk;Demo=$Simulation;Frame=$Result.Frame}
     if($Result.Capture){$response.Capture=$Result.Capture}
     if(!$response.Ok){$response.Error=if($Result.CommandMessage){$Result.CommandMessage}else{'USB antwortet nicht.'}}
+    elseif($Result.Frame.State -eq 'Error' -and $Result.CommandMessage){$response.Message=$Result.CommandMessage}
     $Pending.Request.Complete(($response | ConvertTo-Json -Depth 7 -Compress))
 }
 function Storage-Tick {
