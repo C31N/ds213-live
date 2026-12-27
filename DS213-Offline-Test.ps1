@@ -14,6 +14,7 @@ $tests=@(
     @{File='tests/I2cAddress.Tests.ps1'; Markers=@('DS213_I2C_ADDRESS_GUI_OK','DS213_I2C_ADDRESS_16_CHECKS_OK')},
     @{File='tests/SerialCan.Tests.ps1'; Markers=@('DS213_UART_EXTENDED_FORMATS_OK','DS213_CLASSIC_CAN_FRAME_AND_ERRORS_OK','DS213_SIGNAL_CLI_AND_CAN_GUI_OK','DS213_ANALOG_UART_AND_DIFFERENTIAL_CAN_OK','DS213_BIT_TIMING_HYPOTHESES_OK','DS213_REPORT_SOURCE_PROVENANCE_OK','DS213_BAFANG_PASSIVE_PROFILE_OK')},
     @{File='tests/UartRecovery.Tests.ps1'; Markers=@('DS213_UART_RECOVERY_11_CASES_OK')},
+    @{File='tests/UartTailNoise.Tests.ps1'; Markers=@('DS213_UART_TAIL_NOISE_32_CHECKS_OK')},
     @{File='tests/CanDlc.Tests.ps1'; Markers=@('DS213_CAN_DLC_26_CASES_OK')},
     @{File='tests/CanSummary.Tests.ps1'; Markers=@('DS213_CAN_SUMMARY_12_CHECKS_OK','DS213_CAN_SUMMARY_CLI_OK')},
     @{File='tests/EchoBuf.Tests.ps1'; Markers=@('DS213_ECHO_BUF_IMPORT_OK','DS213_ECHO_BUF_7_BAD_CASES_REJECTED','DS213_ECHO_BUF_ANALOG_NOT_INFERRED')},

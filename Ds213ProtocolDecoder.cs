@@ -255,9 +255,14 @@ namespace Ds213.Protocol {
     int prior=idle; idle=0;
     int idleNeeded=recovering?(int)Math.Ceiling(span*spb):Math.Max(2,(int)Math.Floor(.75*spb));
     if(!falling||prior<idleNeeded)continue;
+    // If the start-bit centre was actually observed high, this is a
+    // rejected short pulse even when the remaining window cannot hold
+    // a full character. Do not stop scanning before a later real start.
+    // If the centre itself is outside the window, retain Partial evidence.
+    int startCentre=i+(int)Math.Floor(.5*spb);
+    if(startCentre<bits.Length && Level(bits,startCentre,invert)!=0)continue;
     int end=(int)Math.Ceiling(i+span*spb);
     if(end>bits.Length){events.Add(Event("UART",channel,"Partial",i,bits.Length,spb,sampleRate));break;}
-    if(Level(bits,i+(int)Math.Floor(.5*spb),invert)!=0)continue; // short noise pulse
     recovering=false; // only an observed full idle and a valid start may restore phase
     int value=0,ones=0;
     for(int k=0;k<dataBits;k++){int b=Level(bits,i+(int)Math.Floor((k+1.5)*spb),invert);value|=b<<k;ones+=b;}

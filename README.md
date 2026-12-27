@@ -266,3 +266,7 @@ Der bisherige CLI-Name `I2c7` bleibt zur Kompatibilitaet erhalten. Die passive A
 ### CAN summary evidence
 
 The observed ID groups and historical sample intervals include tentative headers (including CRC, missing-ACK and other errors). JSON separately reports fully valid observed frame extents and intervals with `ConfirmedFirstSample`, `ConfirmedLastSample`, `ConfirmedMinIntervalSamples` and `ConfirmedMaxIntervalSamples`. These fields are null without sufficient observations, and are not a proven transmitter period: missing or unconfirmed frames may exist between them. The original `MinIntervalSamples` and `MaxIntervalSamples` remain observed-header statistics for compatibility. Counts distinguish `Valid`, `Unconfirmed`, `NoAck`, `CrcError`, and `OtherUnconfirmed`. Every raw decoded event remains in the full report.
+
+### UART: Rauschen am Ende der Aufnahme
+
+Kurze Impulse werden auch am Fensterende verworfen, wenn die Mitte des moeglichen Startbits nachweislich wieder im Ruhepegel liegt. Ein spaeterer echter Start kann weiterhin als unvollstaendiges Zeichen erscheinen. Liegt die Startbitmitte ausserhalb der Aufnahme, bleiben die unvollstaendigen Beobachtungen als Partial markiert. Geprueft mit normalen/invertierten Pegeln, gebrochener Bitzeit sowie aktuellem und aelterem CLI-Decoder; keine Hardwaremessung.
