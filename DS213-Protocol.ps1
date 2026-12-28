@@ -204,3 +204,15 @@ function Find-Ds213SignalTiming {
  }
  [Ds213.Protocol.Decoder]::Timing($bits,$(if($Protocol -eq 'Can'){4}else{8}))
 }
+
+# Explicit optional hypothesis; never supplied to a decoder or raw capture exporter.
+function Find-Ds213SignalTimingAdvisory {
+ param($Window,[ValidateSet('C','D','A','B','A-B')][string]$Channel='C',[ValidateSet('Uart','Can')][string]$Protocol='Uart',[Nullable[int]]$AnalogLow,[Nullable[int]]$AnalogHigh)
+ if($Channel -eq 'A-B' -and $Protocol -ne 'Can'){throw 'A-B-Differenz wird nur fuer CAN analysiert.'}
+ if($Channel -in 'A','B','A-B'){$bits=Convert-Ds213AnalogLogic $Window $Channel $AnalogLow $AnalogHigh}
+ else{
+  if($null -eq $Window.$Channel -or $Window.$Channel.Count -ne $Window.Count){throw 'Diese Aufnahme enthaelt keine vollstaendige C/D-Spur.'}
+  $bits=$Window.$Channel
+ }
+ [Ds213.Protocol.Decoder]::TimingAdvisory($bits,$(if($Protocol -eq 'Can'){4}else{8}))
+}

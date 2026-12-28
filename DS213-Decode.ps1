@@ -10,16 +10,16 @@ param(
  [ValidateSet('A','B')][string]$SelectChannel='A',
  [ValidateRange(0,255)][int]$SelectLow=0,
  [ValidateRange(0,255)][int]$SelectHigh=0,
- [switch]$ActiveHigh,[switch]$LsbFirst,[switch]$BafangCan
+ [switch]$ActiveHigh,[switch]$LsbFirst,[switch]$BafangCan,[switch]$TimingAdvisory
 )
 $ErrorActionPreference='Stop'
 # An explicitly supplied option must actually influence this protocol/channel.
 # Reject unused settings before importing a recording or publishing output.
 $protocolOptions=@('SamplesPerBit','SampleRateHz','Baud','DataBits','Parity','StopBits','Invert','GapBits',
- 'AnalogLow','AnalogHigh','SpiMode','SelectChannel','SelectLow','SelectHigh','ActiveHigh','LsbFirst','BafangCan')
+ 'AnalogLow','AnalogHigh','SpiMode','SelectChannel','SelectLow','SelectHigh','ActiveHigh','LsbFirst','BafangCan','TimingAdvisory')
 $supported=@(switch($Protocol){
- Uart {'SamplesPerBit';'SampleRateHz';'Baud';'DataBits';'Parity';'StopBits';'Invert';'GapBits'}
- Can {'SamplesPerBit';'SampleRateHz';'Baud';'Invert';'BafangCan'}
+ Uart {'SamplesPerBit';'SampleRateHz';'Baud';'DataBits';'Parity';'StopBits';'Invert';'GapBits';'TimingAdvisory'}
+ Can {'SamplesPerBit';'SampleRateHz';'Baud';'Invert';'BafangCan';'TimingAdvisory'}
  Uart8N1 {'SamplesPerBit'}
  Spi8 {'SpiMode';'SelectChannel';'SelectLow';'SelectHigh';'ActiveHigh';'LsbFirst'}
 })
@@ -40,6 +40,12 @@ if($Protocol -in 'Uart','Can'){
     $summary=if($Protocol -eq 'Can'){@(Get-Ds213CanSummary $events)}else{@(Get-Ds213UartBursts $events -GapBits $GapBits)}
     $report=New-Ds213ProtocolReport -Window $r -Protocol $Protocol -Channel $Channel -SamplesPerBit $step -SampleRateHz $SampleRateHz -Baud $Baud -Invert ([bool]$Invert) -DataBits $DataBits -Parity $Parity -StopBits $StopBits -GapBits $GapBits -AnalogLow $AnalogLow -AnalogHigh $AnalogHigh -Events $events -Summary @($summary)
     if($BafangCan){$report.Application=Get-Ds213BafangCanTelemetry $events}
+    if($TimingAdvisory){
+       $advisoryChannels=if($Channel -eq 'Both'){@('C','D')}elseif($Channel -eq 'AnalogBoth'){@('A','B')}else{@($Channel)}
+       $report.TimingAdvisory=@(foreach($ch in $advisoryChannels){
+          [ordered]@{Channel=$ch;Analysis=(Find-Ds213SignalTimingAdvisory -Window $r -Channel $ch -Protocol $Protocol -AnalogLow $AnalogLow -AnalogHigh $AnalogHigh)}
+       })
+    }
     $json=$report|ConvertTo-Json -Depth 8 -ErrorAction Stop
     if($CsvPath){
        if(Test-Path -LiteralPath $CsvPath){throw 'CSV-Zieldatei existiert bereits.'}

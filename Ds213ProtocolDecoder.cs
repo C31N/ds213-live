@@ -38,6 +38,30 @@ namespace Ds213.Protocol {
   public int OneBitIntervals {get;set;}
   public double MeanResidualSamples {get;set;}
  }
+ public sealed class TimingAdvisoryCandidate {
+  public int SamplesPerBitTenths {get;set;}
+  public int MatchingIntervals {get;set;}
+  public int ObservedIntervals {get;set;}
+  public int OneBitIntervals {get;set;}
+  public int ResidualTenths {get;set;}
+  public double SamplesPerBit {get{return SamplesPerBitTenths/10.0;}}
+  public double MeanResidualSamples {get{return MatchingIntervals>0?ResidualTenths/10.0/MatchingIntervals:0;}}
+ }
+ public sealed class TimingAdvisoryGrid {
+  public int ObservedIntervals {get;set;}
+  public string Quality {get;set;}
+  public TimingAdvisoryCandidate[] Candidates {get;set;}
+ }
+ public sealed class TimingAdvisoryResult {
+  public string Format {get;set;}
+  public int RawSampleCount {get;set;}
+  public int ExcludedIsolatedPulseSamples {get;set;}
+  public bool CaptureModified {get{return false;}}
+  public bool UsedForDecode {get{return false;}}
+  public bool ProtocolIdentified {get{return false;}}
+  public TimingAdvisoryGrid RawGrid {get;set;}
+  public TimingAdvisoryGrid IsolatedPulseGrid {get;set;}
+ }
  public sealed class LogicCapture {
   public byte[] A {get;set;}
   public byte[] B {get;set;}
@@ -238,6 +262,81 @@ namespace Ds213.Protocol {
     selected.Add(c);if(selected.Count==5)break;
    }
    return selected.ToArray();
+  }
+  // Optional analysis only. The existing Timing(), raw waveform, decoder and supplied bit period stay unchanged.
+  static bool IsIsolatedPulseCandidate(byte[] bits,int i) {
+   return i>0&&i<bits.Length-1&&bits[i-1]==bits[i+1]&&bits[i]!=bits[i-1];
+  }
+  static byte[] AdvisoryCopy(byte[] bits,out int excluded) {
+   var copy=(byte[])bits.Clone();excluded=0;
+   for(int i=1;i<bits.Length-1;i++) {
+    // Use original neighbors only. Alternating one-sample sequences are not isolated pulses.
+    if(IsIsolatedPulseCandidate(bits,i)&&!IsIsolatedPulseCandidate(bits,i-1)&&!IsIsolatedPulseCandidate(bits,i+1)) {
+     copy[i]=bits[i-1];excluded++;
+    }
+   }
+   return copy;
+  }
+  static int[] AdvisoryGaps(byte[] bits) {
+   // Two linear scans; never store an unbounded interval list. Same ordinal representative sampling as Timing.
+   int previous=-1,total=0;
+   for(int i=1;i<bits.Length;i++)if(bits[i]!=bits[i-1]) {if(previous>=0&&i-previous<=8192)total++;previous=i;}
+   int size=Math.Min(total,512);var observed=new int[size];if(size==0)return observed;
+   int ordinal=0,index=0;previous=-1;
+   for(int i=1;i<bits.Length&&index<size;i++)if(bits[i]!=bits[i-1]) {
+    if(previous>=0&&i-previous<=8192) {if(ordinal==(int)((long)index*total/size)){observed[index]=i-previous;index++;}ordinal++;}
+    previous=i;
+   }
+   return observed;
+  }
+  static TimingAdvisoryCandidate AdvisoryScore(int[] gaps,int raw) {
+   int valid=0,one=0,sum=0;
+   foreach(int gap in gaps) {
+    int g=gap*10,q=g/raw,rem=g%raw;
+    // Nearest bit count, ties-to-even, exact tenths and matching tolerance as calibrated.
+    int n=q+((2*rem>raw||(2*rem==raw&&(q&1)==1))?1:0);
+    if(n<1||n>16)continue;
+    int residual=Math.Abs(g-n*raw);
+    if(residual*100<=Math.Max(1000,12*raw)){valid++;sum+=residual;if(n==1)one++;}
+   }
+   return new TimingAdvisoryCandidate{SamplesPerBitTenths=raw,MatchingIntervals=valid,ObservedIntervals=gaps.Length,OneBitIntervals=one,ResidualTenths=sum};
+  }
+  static int CompareAdvisory(TimingAdvisoryCandidate a,TimingAdvisoryCandidate b) {
+   int c=b.MatchingIntervals.CompareTo(a.MatchingIntervals);if(c!=0)return c;
+   c=((long)a.ResidualTenths*b.MatchingIntervals).CompareTo((long)b.ResidualTenths*a.MatchingIntervals);if(c!=0)return c;
+   c=b.OneBitIntervals.CompareTo(a.OneBitIntervals);if(c!=0)return c;
+   return a.SamplesPerBitTenths.CompareTo(b.SamplesPerBitTenths);
+  }
+  static string AdvisoryQuality(List<TimingAdvisoryCandidate> candidates,int observed) {
+   if(candidates.Count==0||observed<8)return "insufficient_or_noise";
+   var x=candidates[0];long xd=(long)x.MatchingIntervals*x.SamplesPerBitTenths;
+   if(100*x.MatchingIntervals<85*observed||x.OneBitIntervals<3||100L*x.ResidualTenths>11*xd)return "weak_or_mixed";
+   if(10*x.OneBitIntervals>=9*x.MatchingIntervals)return "periodic_only";
+   foreach(var y in candidates.Skip(1)) {
+    long yd=(long)y.MatchingIntervals*y.SamplesPerBitTenths;
+    if(100*(x.MatchingIntervals-y.MatchingIntervals)<=4*observed&&40L*(y.ResidualTenths*xd-x.ResidualTenths*yd)<=xd*yd)return "ambiguous";
+   }
+   return "timing_hypothesis_supported";
+  }
+  static TimingAdvisoryGrid AdvisoryGrid(int[] gaps,int minimum) {
+   var ranked=new List<TimingAdvisoryCandidate>();
+   if(gaps.Length>=4)for(int raw=minimum*10;raw<=5120;raw++) {
+    var c=AdvisoryScore(gaps,raw);
+    if(c.MatchingIntervals>=4&&c.MatchingIntervals*4>=gaps.Length*3&&c.OneBitIntervals>0)ranked.Add(c);
+   }
+   ranked.Sort(CompareAdvisory);var selected=new List<TimingAdvisoryCandidate>();
+   foreach(var c in ranked) {
+    if(selected.Any(x=>100*Math.Abs(x.SamplesPerBitTenths-c.SamplesPerBitTenths)<=Math.Max(200,8*x.SamplesPerBitTenths)))continue;
+    selected.Add(c);if(selected.Count==5)break;
+   }
+   return new TimingAdvisoryGrid{ObservedIntervals=gaps.Length,Quality=AdvisoryQuality(selected,gaps.Length),Candidates=selected.ToArray()};
+  }
+  public static TimingAdvisoryResult TimingAdvisory(byte[] bits,int minimum) {
+   if(minimum!=4&&minimum!=8)throw new ArgumentException("Timing advisory supports only minimum 4 or 8 samples/bit.");
+   Validate(bits,minimum,0,minimum);int excluded;
+   var copy=AdvisoryCopy(bits,out excluded);
+   return new TimingAdvisoryResult{Format="ds213.timing-advisory.v1",RawSampleCount=bits.Length,ExcludedIsolatedPulseSamples=excluded,
+    RawGrid=AdvisoryGrid(AdvisoryGaps(bits),minimum),IsolatedPulseGrid=AdvisoryGrid(AdvisoryGaps(copy),minimum)};
   }
   static int Level(byte[] b,int at,bool invert){return b[at]^(invert?1:0);}
   static SignalEvent Event(string p,string ch,string status,int start,int end,double spb,double fs) {

@@ -43,6 +43,7 @@
      <TextBlock Text="hoch" Margin="0,5,8,0"/><TextBox Name="AnalogHigh" Width="65"/>
      <TextBlock Text="Rohcounts, keine Volt; sichere DC-Aufnahme nötig." Foreground="#A8B9D2" Margin="0,5,0,0"/>
     </WrapPanel>
+    <CheckBox Name="TimingAssist" Content="Optionale Bitzeit-Hypothese: isolierte Einzelpulse nur auf Analysekopie auslassen" IsChecked="False" Foreground="#A8B9D2" ToolTip="Keine Aenderung der Rohdaten oder Dekodierung; kein automatischer Protokoll- oder Bitzeitnachweis." Margin="0,4,0,4"/>
     <TextBlock Name="Hint" Text="Bei jeder Aufnahme Bitzeit neu angeben oder schätzen. Abtastrate nur bestätigt eintragen; sonst nur Sampleindizes." TextWrapping="Wrap" Foreground="#A8B9D2"/>
    </StackPanel>
   </Border>

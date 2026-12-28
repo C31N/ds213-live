@@ -278,3 +278,9 @@ Die CLI weist explizite Optionen ab, die das gewaehlte Protokoll oder den gewaeh
 ### I2C-Aufnahmeende
 
 Bei abgeschnittenen Aufnahmen mit mindestens einem vollstaendig beobachteten Bit eines noch nicht quittierten Bytes wird `Partial` mit dem ersten Bitindex und danach `Open` ausgegeben; unbekannte Byte-/ACK-Werte bleiben leer. Ein fehlendes zweites 10-Bit-Adressbyte bleibt separat `Address10Incomplete`. Keine Rekonstruktion unvollstaendiger Daten.
+
+### Optionale Bitzeit-Analyse (nicht-destruktiv)
+
+Die bisherige Schätzung und Decodierung bleiben unverändert. Im Signalstudio kann vor „Bitzeit schätzen“ die optionale Hypothese gewählt werden. Sie zeigt getrennt die Rohgitter-Qualität und Kandidaten auf einer Analysekopie, in der nur isolierte Einzelsample-Pulse ausgelassen werden. Alternierende Einzelbit-Folgen bleiben erhalten. Die Ausgabe ist keine Protokollerkennung und übernimmt niemals eine Bitzeit automatisch. Rohaufnahmen, VCD und sämtliche Frame-Ergebnisse bleiben unverändert.
+
+CLI für UART oder CAN: `DS213-Decode.ps1 ... -TimingAdvisory`. Nur bei diesem expliziten Schalter ergänzt der bestehende Bericht eine separate Eigenschaft `TimingAdvisory` je ausgewählter Spur, ohne die bisherigen Felder oder `Format=ds213.protocol-report.v1` zu ändern. Sie enthält exakte Zehntelsample-Kandidaten, beobachtete und passende Intervalle, Anzahl Einbit-Intervalle, ordinalen Restfehler und eine getrennte Qualitätsbewertung. `periodic_only` ist keine UART-/CAN-Bestätigung; `ambiguous`, `weak_or_mixed` und `insufficient_or_noise` sind keine Empfehlung. Auch `timing_hypothesis_supported` bleibt eine vorläufige Bitzeit-Hypothese. Grenzen: maximal 512 repräsentative Flankenabstände, 4 bzw. 8 bis 512 Samples/Bit, explizite Qualitäts-/Sicherheitskennzeichen und keine Live-Hardwareannahmen. Die Kalibrierung ist synthetisch; reale Geräteaufnahme und tatsächliche UART/CAN-Rahmenprüfung bleiben separat erforderlich.

@@ -6,7 +6,7 @@ Add-Type -AssemblyName PresentationFramework,PresentationCore,WindowsBase
 . (Join-Path $PSScriptRoot 'DS213-Protocol.ps1')
 [xml]$x=Get-Content -LiteralPath (Join-Path $PSScriptRoot 'DS213-Signalstudio.xaml') -Raw
 $window=[Windows.Markup.XamlReader]::Load([Xml.XmlNodeReader]::new($x))
-$ui=@{};foreach($n in 'OpenCapture','Decode','Estimate','ShowOverview','SaveCsv','SaveJson','SaveVcd','SourceInfo','Protocol','Channel','Samples','Invert','UartOptions','DataBits','Parity','Stops','SampleRate','BaudRate','AnalogOptions','AnalogLow','AnalogHigh','Hint','Summary','Details','Events','Status','FilterPanel','FilterChannel','FilterValidity','FilterId','FilterData','ApplyFilter','ResetFilter','FilterInfo','BafangCan'){$ui[$n]=$window.FindName($n);if(!$ui[$n]){throw "UI fehlt: $n"}}
+$ui=@{};foreach($n in 'OpenCapture','Decode','Estimate','ShowOverview','SaveCsv','SaveJson','SaveVcd','SourceInfo','Protocol','Channel','Samples','Invert','UartOptions','DataBits','Parity','Stops','SampleRate','BaudRate','AnalogOptions','AnalogLow','AnalogHigh','TimingAssist','Hint','Summary','Details','Events','Status','FilterPanel','FilterChannel','FilterValidity','FilterId','FilterData','ApplyFilter','ResetFilter','FilterInfo','BafangCan'){$ui[$n]=$window.FindName($n);if(!$ui[$n]){throw "UI fehlt: $n"}}
 $script:signal=$null;$script:events=@();$script:report=$null
 function Clear-Result {
  $script:events=@();$script:report=$null;$ui.Events.ItemsSource=$null;$ui.SaveCsv.IsEnabled=$false;$ui.SaveJson.IsEnabled=$false
@@ -215,6 +215,14 @@ $ui.Estimate.Add_Click({
   if($ui.Channel.SelectedIndex -ge 3){$l=0;$h=0;if(![int]::TryParse($ui.AnalogLow.Text,[ref]$l) -or ![int]::TryParse($ui.AnalogHigh.Text,[ref]$h)){throw 'Bitte zwei ganze ADC-Schwellen eingeben.'};$lo=$l;$hi=$h}
   $candidates=@(Find-Ds213SignalTiming -Window $script:signal -Channel $channel -Protocol $protocol -AnalogLow $lo -AnalogHigh $hi)
   $ui.Status.Text=if(!$candidates.Count){'Zu wenige regelmäßige Flanken für eine Bitzeit-Hypothese.'}else{ 'Mögliche Samples/Bit (keine automatische Wahl): '+(($candidates|ForEach-Object {'{0:F1} ({1}/{2} Flankenabstände)' -f $_.SamplesPerBit,$_.MatchingIntervals,$_.ObservedIntervals}) -join ' • ')}
+  if($ui.TimingAssist.IsChecked -eq $true){
+   $advice=Find-Ds213SignalTimingAdvisory -Window $script:signal -Channel $channel -Protocol $protocol -AnalogLow $lo -AnalogHigh $hi
+   $qualityNames=@{insufficient_or_noise='zu wenige Intervalle / Rauschen';weak_or_mixed='schwach oder gemischt';periodic_only='nur periodische Flanken';ambiguous='mehrdeutig';timing_hypothesis_supported='Bitzeit-Hypothese gestuetzt (kein Protokollnachweis)'}
+   $grid=$advice.IsolatedPulseGrid
+   $text=if(!$grid.Candidates.Count){'keine Kandidaten'}else{($grid.Candidates|Select-Object -First 3|ForEach-Object {'{0:F1} ({1}/{2})' -f $_.SamplesPerBit,$_.MatchingIntervals,$_.ObservedIntervals}) -join ', '}
+   $rawQuality=$qualityNames[$advice.RawGrid.Quality];$filteredQuality=$qualityNames[$grid.Quality]
+   $ui.Status.Text+="`nOptionale Analyse: Rohgitter $rawQuality. Analysekopie: $($advice.ExcludedIsolatedPulseSamples) Einzelpulse ausgelassen; $filteredQuality; $text. Rohdaten und Dekodierung unveraendert."
+  }
  }catch{$ui.Status.Text=$_.Exception.Message}
 })
 
