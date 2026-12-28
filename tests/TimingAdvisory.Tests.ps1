@@ -42,4 +42,28 @@ try{
  Assert ((Get-FileHash -LiteralPath $inputCsv).Hash -eq $fileHash) 'Input recording mutated'
  $failed=$false;try{$null=& $cli -Path $inputCsv -Protocol Uart8N1 -SamplesPerBit 8 -TimingAdvisory}catch{$failed=$true};Assert $failed 'Unused advisory accepted by legacy protocol'
 }finally{[IO.File]::Delete($inputCsv);[IO.Directory]::Delete($dir)}
+# Independently generated actual T4 replay misses and held-out control rows. No real capture.
+$clusterFixtures=Get-Content -LiteralPath (Join-Path $PSScriptRoot 'TimingPulseClusterReference.synthetic.json') -Raw|ConvertFrom-Json
+$clusterSupported=0
+foreach($fixture in $clusterFixtures){
+ [byte[]]$bits=@($fixture.bits.ToCharArray()|ForEach-Object {[byte]([int]$_-48)})
+ $before=[Convert]::ToBase64String($bits)
+ $a=[Ds213.Protocol.Decoder]::TimingAdvisory($bits,$fixture.minimum)
+ Assert ($a.IsolatedPulseGrid.Candidates.Count -eq $fixture.originalCandidates) "Primary candidate count changed $($fixture.name)"
+ Assert ($a.PulseClusterFallbackEligible -eq $fixture.eligible -and $a.PulseClusterFallbackSupported -eq $fixture.supported) "Cluster gate $($fixture.name)"
+ Assert ($a.PulseClusterCollapsedEdges -eq $fixture.collapsed -and $a.PulseClusterRawEdges -eq $fixture.rawEdges) "Cluster edge accounting $($fixture.name)"
+ if($fixture.eligible){
+  $actual=$a.PulseClusterFallbackGrid;$expected=$fixture.grid
+  Assert ($actual.Quality -ceq $expected.Quality -and $actual.ObservedIntervals -eq $expected.ObservedIntervals -and $actual.Candidates.Count -eq $expected.Candidates.Count) "Cluster quality/count $($fixture.name)"
+  for($i=0;$i -lt $actual.Candidates.Count;$i++){
+   foreach($field in 'SamplesPerBitTenths','MatchingIntervals','ObservedIntervals','OneBitIntervals','ResidualTenths'){
+    Assert ($actual.Candidates[$i].$field -eq $expected.Candidates[$i].$field) "Exact cluster score $($fixture.name) $i $field"
+   }
+  }
+ }else{Assert ($null -eq $a.PulseClusterFallbackGrid) "Unexpected fallback $($fixture.name)"}
+ if($a.PulseClusterFallbackSupported){$clusterSupported++}
+ Assert (!$a.CaptureModified -and !$a.UsedForDecode -and !$a.ProtocolIdentified -and [Convert]::ToBase64String($bits) -ceq $before) "Cluster altered raw/decode $($fixture.name)"
+}
+Assert ($clusterFixtures.Count -eq 14 -and $clusterSupported -eq 4) 'Pulse cluster replay/control count'
+'DS213_TIMING_PULSE_CLUSTER_4_REPLAY_10_CONTROL_OR_PRESERVATION_OK'
 'DS213_TIMING_ADVISORY_10_REFERENCE_FIXTURES_14_ORDINAL_CANDIDATES_AND_CLI_OK'

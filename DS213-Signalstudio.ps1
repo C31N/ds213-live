@@ -222,6 +222,11 @@ $ui.Estimate.Add_Click({
    $text=if(!$grid.Candidates.Count){'keine Kandidaten'}else{($grid.Candidates|Select-Object -First 3|ForEach-Object {'{0:F1} ({1}/{2})' -f $_.SamplesPerBit,$_.MatchingIntervals,$_.ObservedIntervals}) -join ', '}
    $rawQuality=$qualityNames[$advice.RawGrid.Quality];$filteredQuality=$qualityNames[$grid.Quality]
    $ui.Status.Text+="`nOptionale Analyse: Rohgitter $rawQuality. Analysekopie: $($advice.ExcludedIsolatedPulseSamples) Einzelpulse ausgelassen; $filteredQuality; $text. Rohdaten und Dekodierung unveraendert."
+   if($advice.PulseClusterFallbackEligible){
+    $fallback=$advice.PulseClusterFallbackGrid;$q=$qualityNames[$fallback.Quality]
+    $ft=if(!$advice.PulseClusterFallbackSupported){'keine gestuetzte Bitzeit'}else{($fallback.Candidates|Select-Object -First 3|ForEach-Object {'{0:F1} ({1}/{2})' -f $_.SamplesPerBit,$_.MatchingIntervals,$_.ObservedIntervals}) -join ', '}
+    $ui.Status.Text+="`nSeparate Flankencluster-Hypothese: $($advice.PulseClusterCollapsedEdges)/$($advice.PulseClusterRawEdges) Flanken zusammengefasst; $q; $ft. Keine automatische Wahl."
+   }
   }
  }catch{$ui.Status.Text=$_.Exception.Message}
 })

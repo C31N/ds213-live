@@ -61,6 +61,11 @@ namespace Ds213.Protocol {
   public bool ProtocolIdentified {get{return false;}}
   public TimingAdvisoryGrid RawGrid {get;set;}
   public TimingAdvisoryGrid IsolatedPulseGrid {get;set;}
+  public bool PulseClusterFallbackEligible {get;set;}
+  public int PulseClusterCollapsedEdges {get;set;}
+  public int PulseClusterRawEdges {get;set;}
+  public TimingAdvisoryGrid PulseClusterFallbackGrid {get;set;}
+  public bool PulseClusterFallbackSupported {get{return PulseClusterFallbackGrid!=null&&PulseClusterFallbackGrid.Quality=="timing_hypothesis_supported";}}
  }
  public sealed class LogicCapture {
   public byte[] A {get;set;}
@@ -289,6 +294,32 @@ namespace Ds213.Protocol {
    }
    return observed;
   }
+  // Synthetic-calibrated secondary hypothesis: group adjacent (one-sample spaced) edges.
+  // Long chatter clusters are retained verbatim; short even clusters cancel, odd retain their median edge.
+  // Reconstruct edge positions only, not a decoded waveform. Iterate without storing an unbounded edge list.
+  static IEnumerable<int> ClusterEdges(byte[] bits) {
+   int first=-1,last=-1,count=0;
+   for(int i=1;i<=bits.Length;i++) {
+    if(i<bits.Length&&bits[i]==bits[i-1])continue;
+    if(count>0&&(i==bits.Length||i-last>1)) {
+     if(count==1||count>5){for(int j=first;j<=last;j++)yield return j;}
+     else if((count&1)==1)yield return first+count/2;
+     count=0;
+    }
+    if(i<bits.Length){if(count==0)first=i;last=i;count++;}
+   }
+  }
+  static int[] ClusterGaps(byte[] bits,out int rawEdges,out int collapsedEdges) {
+   rawEdges=0;for(int i=1;i<bits.Length;i++)if(bits[i]!=bits[i-1])rawEdges++;
+   int kept=0,total=0,previous=-1;
+   foreach(int edge in ClusterEdges(bits)){kept++;if(previous>=0&&edge-previous<=8192)total++;previous=edge;}
+   collapsedEdges=rawEdges-kept;int size=Math.Min(total,512);var observed=new int[size];if(size==0)return observed;
+   int ordinal=0,index=0;previous=-1;
+   foreach(int edge in ClusterEdges(bits)){
+    if(previous>=0&&edge-previous<=8192){if(ordinal==(int)((long)index*total/size)){observed[index]=edge-previous;index++;if(index==size)break;}ordinal++;}previous=edge;
+   }
+   return observed;
+  }
   static TimingAdvisoryCandidate AdvisoryScore(int[] gaps,int raw) {
    int valid=0,one=0,sum=0;
    foreach(int gap in gaps) {
@@ -335,8 +366,16 @@ namespace Ds213.Protocol {
    if(minimum!=4&&minimum!=8)throw new ArgumentException("Timing advisory supports only minimum 4 or 8 samples/bit.");
    Validate(bits,minimum,0,minimum);int excluded;
    var copy=AdvisoryCopy(bits,out excluded);
-   return new TimingAdvisoryResult{Format="ds213.timing-advisory.v1",RawSampleCount=bits.Length,ExcludedIsolatedPulseSamples=excluded,
+   var result=new TimingAdvisoryResult{Format="ds213.timing-advisory.v1",RawSampleCount=bits.Length,ExcludedIsolatedPulseSamples=excluded,
     RawGrid=AdvisoryGrid(AdvisoryGaps(bits),minimum),IsolatedPulseGrid=AdvisoryGrid(AdvisoryGaps(copy),minimum)};
+   // Only an empty primary advisory can trigger fallback; never replace an existing candidate or alter decode.
+   if(result.IsolatedPulseGrid.Candidates.Length==0){
+    int rawEdges,collapsed;var cluster=ClusterGaps(bits,out rawEdges,out collapsed);
+    result.PulseClusterRawEdges=rawEdges;result.PulseClusterCollapsedEdges=collapsed;
+    result.PulseClusterFallbackEligible=collapsed>0&&rawEdges>0&&100L*collapsed<=65L*rawEdges&&cluster.Length>=8;
+    if(result.PulseClusterFallbackEligible)result.PulseClusterFallbackGrid=AdvisoryGrid(cluster,Math.Max(8,minimum));
+   }
+   return result;
   }
   static int Level(byte[] b,int at,bool invert){return b[at]^(invert?1:0);}
   static SignalEvent Event(string p,string ch,string status,int start,int end,double spb,double fs) {
