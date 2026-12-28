@@ -274,3 +274,7 @@ Kurze Impulse werden auch am Fensterende verworfen, wenn die Mitte des moegliche
 ### CLI: explizite Dekodieroptionen
 
 Die CLI weist explizite Optionen ab, die das gewaehlte Protokoll oder den gewaehlten Kanal nicht auswertet. Beispielsweise unterstuetzt Uart8N1 nur Samples/Bit (feste 8N1-Konfiguration); fuer Invertierung, Baudrate oder Abtastrate Uart verwenden. CAN verwendet keine UART-Paritaet oder UART-Segmentluecke, und C/D verwenden keine ADC-Schwellen. Ungueltige Optionskombinationen erzeugen weder JSON-Auswertung noch CSV-Datei. PowerShell-Standardoptionen bleiben erlaubt.
+
+### I2C-Aufnahmeende
+
+Bei abgeschnittenen Aufnahmen mit mindestens einem vollstaendig beobachteten Bit eines noch nicht quittierten Bytes wird `Partial` mit dem ersten Bitindex und danach `Open` ausgegeben; unbekannte Byte-/ACK-Werte bleiben leer. Ein fehlendes zweites 10-Bit-Adressbyte bleibt separat `Address10Incomplete`. Keine Rekonstruktion unvollstaendiger Daten.

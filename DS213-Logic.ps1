@@ -84,6 +84,7 @@ function Read-Ds213I2c7 {
     }
     if($active){
         if($phase -eq 'low'){I2cEvent $(if($anchor -ge 0){$anchor}else{$Clock.Count-1}) 'Address10Incomplete' $null $null 10 $null 'Write'}
+        elseif($bits){I2cEvent $anchor 'Partial'}
         I2cEvent ($Clock.Count-1) 'Open'
     }
 }
