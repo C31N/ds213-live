@@ -467,6 +467,17 @@ $ui.DecodeKind.Add_SelectionChanged({
     $ui.SpiOptions.Visibility=if($ui.DecodeKind.SelectedIndex -in 4,5){'Visible'}else{'Collapsed'}
     $ui.BitLabel.Visibility=$v;$ui.BitStep.Visibility=$v
 })
+# A displayed decode describes the settings used for that click only.
+$invalidateDecode={if($ui.DecodeResults.Text){$ui.DecodeResults.Text='Einstellungen geaendert. Bitte erneut auswerten.'}}
+$ui.BitStep.Add_TextChanged($invalidateDecode)
+$ui.SpiMode.Add_SelectionChanged($invalidateDecode)
+$ui.SpiSelect.Add_SelectionChanged($invalidateDecode)
+$ui.SpiLow.Add_TextChanged($invalidateDecode)
+$ui.SpiHigh.Add_TextChanged($invalidateDecode)
+$ui.SpiActiveHigh.Add_Checked($invalidateDecode)
+$ui.SpiActiveHigh.Add_Unchecked($invalidateDecode)
+$ui.SpiLsb.Add_Checked($invalidateDecode)
+$ui.SpiLsb.Add_Unchecked($invalidateDecode)
 $ui.CursorA.Add_ValueChanged({Update-Reading})
 $ui.CursorB.Add_ValueChanged({Update-Reading})
 $ui.OpenFile.Add_Click({
@@ -553,6 +564,32 @@ if($SelfTest){
             $ui.SpiLow.Text='80';$ui.SpiHigh.Text='165'
             $ui.DecodeGo.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
             if($ui.DecodeResults.Text -notmatch '0x96' -or $ui.DecodeResults.Text -notmatch '0x2D'){throw 'SPI-Ergebnis in GUI fehlt'}
+            # Native WPF events: decode again with the original synthetic
+            # settings, then change each input and require stale text invalidation.
+            $cases=@(
+                @('BitStep','Text','9','8'),@('SpiMode','SelectedIndex',1,0),@('SpiSelect','SelectedIndex',1,0),
+                @('SpiLow','Text','81','80'),@('SpiHigh','Text','166','165'),
+                @('SpiActiveHigh','IsChecked',$true,$false),@('SpiLsb','IsChecked',$true,$false)
+            )
+            $newStatus='Einstellungen geaendert. Bitte erneut auswerten.'
+            $ui.BitStep.Text='8'
+            foreach($case in $cases){
+                $ui.DecodeGo.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+                if($ui.DecodeResults.Text -notmatch '0x96' -or $ui.DecodeResults.Text -notmatch '0x2D'){throw 'Synthetic SPI control failed'}
+                $control=$ui[$case[0]];$property=$case[1]
+                $control.$property=$case[2]
+                if($ui.DecodeResults.Text -cne $newStatus){throw ('Stale result: '+$case[0])}
+                if($property -eq 'IsChecked'){
+                    # Uncheck event must also invalidate any previous result.
+                    $ui.DecodeResults.Text='Synthetic prior result'
+                    $control.$property=$case[3]
+                    if($ui.DecodeResults.Text -cne $newStatus){throw ('Stale unchecked result: '+$case[0])}
+                }else{$control.$property=$case[3]}
+            }
+            $ui.DecodeGo.RaiseEvent([Windows.RoutedEventArgs]::new([Windows.Controls.Primitives.ButtonBase]::ClickEvent))
+            if($ui.DecodeResults.Text -notmatch '0x96' -or $ui.DecodeResults.Text -notmatch '0x2D'){throw 'Synthetic SPI recovery failed'}
+            'DS213_DECODE_INPUT_INVALIDATION_NATIVE_10_CHECKS_OK'
+
         }
 
         $window.Close()
