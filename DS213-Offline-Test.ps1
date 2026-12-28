@@ -35,6 +35,7 @@ $tests=@(
     @{File='DS213-Signalstudio.ps1'; Markers=@('DS213_SOURCE_SWITCH_OK'); Args=@('-SourceSwitchSelfTest')},
     @{File='tests/Paired.Tests.ps1'; Markers=@('PAIRED_TRANSPORT_OK')},
     @{File='tests/Period.Tests.ps1'; Markers=@('DS213_PERIOD_HINT_OK')},
+    @{File='tests/AnalogQuality.Tests.ps1'; Markers=@('DS213_ANALOG_QUALITY_33_REFERENCE_AND_CONTROLS_OK','DS213_ANALOG_QUALITY_OPTIONAL_GUI_OK')},
     @{File='tests/Series.Tests.ps1'; Markers=@('DS213_SERIES_FORMAT_OK')},
     @{File='tests/UnambiguousJson.Tests.ps1'; Markers=@('DS213_UNAMBIGUOUS_JSON_9_CHECKS_OK')},
     @{File='tests/SpiDecode.Tests.ps1'; Markers=@('DS213_MIXED_ANALYSE_SELFTEST_OK','DS213_SPI_ALL_MODES_POLARITIES_BIT_ORDERS_AND_REJECTIONS_OK')},

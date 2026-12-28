@@ -1,10 +1,11 @@
 [CmdletBinding()]
-param([string]$Path,[string]$ReferencePath,[string]$SeriesPath,[switch]$Demo,[switch]$SelfTest)
+param([string]$Path,[string]$ReferencePath,[string]$SeriesPath,[switch]$Demo,[switch]$SelfTest,[switch]$AnalogQualitySelfTest)
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName PresentationFramework,PresentationCore,WindowsBase
 . (Join-Path $PSScriptRoot 'DS213-Recording.ps1')
 . (Join-Path $PSScriptRoot 'DS213-Series.ps1')
 . (Join-Path $PSScriptRoot 'DS213-Logic.ps1')
+. (Join-Path $PSScriptRoot 'DS213-AnalogQuality.ps1')
 [xml]$x=@'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" Title="DS213 Studio · Analyse" Width="1080" Height="685" MinWidth="720" MinHeight="540" WindowStartupLocation="CenterScreen" Background="#0B1120" Foreground="#E8F0FB" FontFamily="Segoe UI" FontSize="14">
 <Window.Resources><Style TargetType="Button"><Setter Property="Padding" Value="13,6"/><Setter Property="Margin" Value="0,0,9,6"/><Setter Property="MinHeight" Value="34"/></Style></Window.Resources>
@@ -17,6 +18,7 @@ Add-Type -AssemblyName PresentationFramework,PresentationCore,WindowsBase
  <WrapPanel Grid.Row="1">
   <Button Name="OpenFile" Content="Aufnahme öffnen…"/><Button Name="OpenSeries" Content="Filmstreifen öffnen…"/><Button Name="CollectSeries" Content="10 Blöcke aufnehmen…" ToolTip="Live-Dashboard mit lokaler Schnittstelle erforderlich; kein kontinuierlicher Mitschnitt."/><Button Name="SaveCsv" Content="CSV exportieren…" IsEnabled="False"/>
   <Button Name="OpenRef" Content="Vergleich laden…" IsEnabled="False"/><Button Name="ClearRef" Content="Vergleich lösen" IsEnabled="False"/><Button Name="ZoomIn" Content="Auswahl vergrößern" IsEnabled="False"/><Button Name="ZoomOut" Content="Ganzes Fenster" IsEnabled="False"/>
+  <Button Name="AnalogQuality" Content="Sinus-Hinweis A/B" IsEnabled="{Binding IsEnabled,ElementName=SaveCsv}" ToolTip="Optional: gesamter gespeicherter A/B-Messblock, keine Hz- oder Fehleraussage."/>
   <TextBlock Text="Kanal A" Foreground="#64DEF7" Margin="15,8,12,0"/><TextBlock Text="Kanal B" Foreground="#FFD16D" Margin="0,8,0,0"/>
  </WrapPanel>
  <Border Grid.Row="2" Background="#101B2D" CornerRadius="14" BorderBrush="#243651" BorderThickness="1" Padding="12" Margin="0,6,0,10">
@@ -89,7 +91,7 @@ Add-Type -AssemblyName PresentationFramework,PresentationCore,WindowsBase
 '@
 $window=[Windows.Markup.XamlReader]::Load([Xml.XmlNodeReader]::new($x))
 $ui=@{}
-foreach($n in 'Metadata','OpenFile','SaveCsv','OpenRef','ClearRef','ZoomIn','ZoomOut','Plot','RefPlot','RefRow','RefLabel','PrimaryLabel','CompareStatus','CompareReading','ShiftPanel','ShiftLabel','ShiftBox','ShiftLeft','ShiftRight','ShiftReset','OpenSeries','CollectSeries','SeriesPanel','SeriesInfo','SeriesList','CursorA','CursorB','Reading','Status','DecodePanel','DecodeKind','BitLabel','BitStep','DecodeGo','DecodeResults','SpiOptions','SpiMode','SpiSelect','SpiLow','SpiHigh','SpiActiveHigh','SpiLsb'){$ui[$n]=$window.FindName($n)}
+foreach($n in 'Metadata','OpenFile','SaveCsv','OpenRef','ClearRef','ZoomIn','ZoomOut','Plot','RefPlot','RefRow','RefLabel','PrimaryLabel','CompareStatus','CompareReading','ShiftPanel','ShiftLabel','ShiftBox','ShiftLeft','ShiftRight','ShiftReset','OpenSeries','CollectSeries','SeriesPanel','SeriesInfo','SeriesList','CursorA','CursorB','Reading','Status','DecodePanel','DecodeKind','BitLabel','BitStep','DecodeGo','DecodeResults','SpiOptions','SpiMode','SpiSelect','SpiLow','SpiHigh','SpiActiveHigh','SpiLsb','AnalogQuality'){$ui[$n]=$window.FindName($n)}
 $rec=$null;$first=0;$last=0;$loading=$false;$ref=$null;$comparison=$null;$series=$null;$shifting=$false
 $grid=[Windows.Media.BrushConverter]::new().ConvertFromString('#243651')
 $cyan=[Windows.Media.BrushConverter]::new().ConvertFromString('#64DEF7')
@@ -452,6 +454,13 @@ $ui.ShiftReset.Add_Click({$ui.ShiftBox.Value=0})
 $ui.Plot.Add_SizeChanged({Draw})
 $ui.RefPlot.Add_SizeChanged({Draw})
 $ui.DecodeGo.Add_Click({Decode-CurrentWindow})
+$ui.AnalogQuality.Add_Click({
+    if(!$script:rec){return}
+    try{
+        $text=Get-Ds213AnalogQualityText $script:rec
+        [void][Windows.MessageBox]::Show($window,$text,'Optionaler Sinus-Hinweis A/B',[Windows.MessageBoxButton]::OK,[Windows.MessageBoxImage]::Information)
+    }catch{[void][Windows.MessageBox]::Show($window,('Sinus-Hinweis nicht verfuegbar: '+$_.Exception.Message),'Analoger Hinweis',[Windows.MessageBoxButton]::OK,[Windows.MessageBoxImage]::Warning)}
+})
 $ui.DecodeKind.Add_SelectionChanged({
     $ui.DecodeResults.Text=''
     $v=if($ui.DecodeKind.SelectedIndex -in 2,3){'Visible'}else{'Collapsed'}
@@ -488,6 +497,16 @@ if($SeriesPath){
 if($ReferencePath){
     if(!$script:rec){throw 'Zuerst eine Hauptaufnahme angeben.'}
     Set-Reference (Import-Ds213Recording $ReferencePath)
+}
+if($AnalogQualitySelfTest){
+    if(!$Path -or !$script:rec){throw "Synthetische Aufnahme angeben."}
+    $window.Show();$window.UpdateLayout()
+    if(!$ui.AnalogQuality.IsEnabled){throw "Option fehlt."}
+    $before=$script:rec.A.Clone();$beforeB=$script:rec.B.Clone()
+    $text=Get-Ds213AnalogQualityText $script:rec
+    if($text -notmatch "DEMO" -or $text -notmatch "Kanal A: Sinus-Hypothese" -or $text -notmatch "Kanal B: Zu wenig Signalhub" -or $text -notmatch "Keine Periodenschaetzung" -or $text -notmatch "Keine Hz-" -or $text -notmatch "Gesamter gespeicherter"){throw "Analoger GUI-Hinweis falsch: $text"}
+    if([Convert]::ToBase64String($before) -cne [Convert]::ToBase64String($script:rec.A) -or [Convert]::ToBase64String($beforeB) -cne [Convert]::ToBase64String($script:rec.B)){throw "Aufnahme veraendert."}
+    $window.Close();"DS213_ANALOG_QUALITY_OPTIONAL_GUI_OK";return
 }
 if($SelfTest){
     $window.Show();$window.UpdateLayout()
