@@ -13,6 +13,22 @@ param(
  [switch]$ActiveHigh,[switch]$LsbFirst,[switch]$BafangCan
 )
 $ErrorActionPreference='Stop'
+# An explicitly supplied option must actually influence this protocol/channel.
+# Reject unused settings before importing a recording or publishing output.
+$protocolOptions=@('SamplesPerBit','SampleRateHz','Baud','DataBits','Parity','StopBits','Invert','GapBits',
+ 'AnalogLow','AnalogHigh','SpiMode','SelectChannel','SelectLow','SelectHigh','ActiveHigh','LsbFirst','BafangCan')
+$supported=@(switch($Protocol){
+ Uart {'SamplesPerBit';'SampleRateHz';'Baud';'DataBits';'Parity';'StopBits';'Invert';'GapBits'}
+ Can {'SamplesPerBit';'SampleRateHz';'Baud';'Invert';'BafangCan'}
+ Uart8N1 {'SamplesPerBit'}
+ Spi8 {'SpiMode';'SelectChannel';'SelectLow';'SelectHigh';'ActiveHigh';'LsbFirst'}
+})
+if($Protocol -in 'Uart','Can' -and $Channel -in 'A','B','AnalogBoth','A-B'){$supported+=@('AnalogLow','AnalogHigh')}
+foreach($name in $protocolOptions){
+ if($PSBoundParameters.ContainsKey($name) -and $name -notin $supported){
+  throw "Parameter -$name wird bei $Protocol auf Kanal $Channel nicht ausgewertet. Bitte passende Protokolloptionen verwenden."
+ }
+}
 . (Join-Path $PSScriptRoot 'DS213-Recording.ps1')
 . (Join-Path $PSScriptRoot 'DS213-Logic.ps1')
 . (Join-Path $PSScriptRoot 'DS213-Protocol.ps1')

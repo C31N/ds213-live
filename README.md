@@ -270,3 +270,7 @@ The observed ID groups and historical sample intervals include tentative headers
 ### UART: Rauschen am Ende der Aufnahme
 
 Kurze Impulse werden auch am Fensterende verworfen, wenn die Mitte des moeglichen Startbits nachweislich wieder im Ruhepegel liegt. Ein spaeterer echter Start kann weiterhin als unvollstaendiges Zeichen erscheinen. Liegt die Startbitmitte ausserhalb der Aufnahme, bleiben die unvollstaendigen Beobachtungen als Partial markiert. Geprueft mit normalen/invertierten Pegeln, gebrochener Bitzeit sowie aktuellem und aelterem CLI-Decoder; keine Hardwaremessung.
+
+### CLI: explizite Dekodieroptionen
+
+Die CLI weist explizite Optionen ab, die das gewaehlte Protokoll oder den gewaehlten Kanal nicht auswertet. Beispielsweise unterstuetzt Uart8N1 nur Samples/Bit (feste 8N1-Konfiguration); fuer Invertierung, Baudrate oder Abtastrate Uart verwenden. CAN verwendet keine UART-Paritaet oder UART-Segmentluecke, und C/D verwenden keine ADC-Schwellen. Ungueltige Optionskombinationen erzeugen weder JSON-Auswertung noch CSV-Datei. PowerShell-Standardoptionen bleiben erlaubt.

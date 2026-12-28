@@ -8,6 +8,7 @@ $tests=@(
     @{File='tests/DigitalReference.Tests.ps1'; Markers=@('DS213_DIGITAL_REFERENCE_CURSOR_AND_4_GUI_CASES_OK')},
     @{File='tests/LogicCapture.Tests.ps1'; Markers=@('DS213_MIXED_ANALYSE_SELFTEST_OK','DS213_MIXED_CAPTURE_OK','DS213_UART_THROUGH_USB_PAGE_BOUNDARY_OK')},
     @{File='tests/CliExportContract.Tests.ps1'; Markers=@('DS213_CLI_EXPORT_CONTRACT_4_CHECKS_OK')},
+    @{File='tests/DecodeOptionContract.Tests.ps1'; Markers=@('DS213_DECODE_OPTION_CONTRACT_14_CHECKS_OK')},
     @{File='tests/FiniteTiming.Tests.ps1'; Markers=@('DS213_FINITE_TIMING_10_CHECKS_OK')},
     @{File='tests/ProtocolExport.Tests.ps1'; Markers=@('DS213_ATOMIC_PROTOCOL_EXPORT_8_CHECKS_OK')},
     @{File='tests/LogicDecode.Tests.ps1'; Markers=@('DS213_UART_AND_I2C_DECODE_OK')},
