@@ -343,7 +343,7 @@ function Save-Capture($Data){
     if($dlg.ShowDialog($window)){
         Export-Ds213Recording $Data $dlg.FileName -Overwrite
         $script:message='Messblock gespeichert.'
-        Start-Analysis $dlg.FileName
+        try{Start-Analysis $dlg.FileName}catch{$script:message='Messblock gespeichert. Offline-Analyse konnte nicht geoeffnet werden.'}
     }else{$script:message='Messblock nicht gespeichert.'}
 }
 $script:captureBusy=$false
