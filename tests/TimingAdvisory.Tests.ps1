@@ -31,7 +31,8 @@ $dir=Join-Path ([IO.Path]::GetTempPath()) ('DS213-timing-advisory-'+[guid]::NewG
 $inputCsv=Join-Path $dir 'input.csv'
 try{
  $fixture=$fixtures|Where-Object name -eq 'uart_glitched'|Select-Object -First 1
- $bits=$fixture.bits.ToCharArray();[IO.File]::WriteAllLines($inputCsv,@('sample_index,c_logic,d_logic')+@(for($i=0;$i -lt $bits.Count;$i++){"$i,$($bits[$i]),$($bits[$i])"}))
+ # A prior loop constrains $bits to byte[]; assigning chars there converts '0'/'1' to ASCII 48/49.
+ [char[]]$csvChars=$fixture.bits.ToCharArray();[IO.File]::WriteAllLines($inputCsv,@('sample_index,c_logic,d_logic')+@(for($i=0;$i -lt $csvChars.Count;$i++){"$i,$($csvChars[$i]),$($csvChars[$i])"}))
  $fileHash=(Get-FileHash -LiteralPath $inputCsv).Hash
  $cli=Join-Path $repo 'DS213-Decode.ps1';$args=@{Path=$inputCsv;Protocol='Uart';Channel='Both';SamplesPerBit=15.5}
  $plain=(& $cli @args|Out-String)|ConvertFrom-Json;$opt=(& $cli @args -TimingAdvisory|Out-String)|ConvertFrom-Json
