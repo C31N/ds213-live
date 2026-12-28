@@ -311,9 +311,13 @@ function Present($candidate){
     $ui.CursorA.Value=0;$ui.CursorB.Value=$script:last;$script:loading=$false
     $ui.CursorA.IsEnabled=$true;$ui.CursorB.IsEnabled=$true;$ui.SaveCsv.IsEnabled=$true
     $ui.ZoomIn.IsEnabled=$true;$ui.ZoomOut.IsEnabled=$true;$ui.OpenRef.IsEnabled=$true
-    $source=if($script:rec.Origin -eq 'demo'){'DEMO · synthetisches Signal'}else{'GERÄT · vollständiges erfasstes Softwarefenster'}
+    $source=if($script:rec.Origin -eq 'demo'){'DEMO · synthetisches Signal'}else{'GERAET | veroeffentlichter Messblock'}
     $ui.Metadata.Text="$source   |   $($script:rec.Count) Samples je Kanal   |   Block $($script:rec.Publication)"
     $ui.Status.Text='X: Sampleindex · Y und Statistik: rohe ADC-Codes (RMS einschließlich Offset). Volt, Frequenz und Zeitabstand nicht verifiziert.'
+    if($script:rec.Origin -eq 'device-window'){
+        $ui.Status.Text+=' | Kein Nachweis eines ganzen Bildschirm-/FPGA-Fensters.'
+        if($script:rec.Count -lt 240){$ui.Status.Text+=' Kurzer Block (<240 Samplepaare); bei Bedarf erneut aufnehmen.'}
+    }
     Set-Reference $script:ref
 }
 function Select-SeriesWindow([int]$Index) {
