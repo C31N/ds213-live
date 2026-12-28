@@ -10,6 +10,7 @@ $tests=@(
     @{File='tests/CliExportContract.Tests.ps1'; Markers=@('DS213_CLI_EXPORT_CONTRACT_4_CHECKS_OK')},
     @{File='tests/DecodeOptionContract.Tests.ps1'; Markers=@('DS213_DECODE_OPTION_CONTRACT_14_CHECKS_OK')},
     @{File='tests/FiniteTiming.Tests.ps1'; Markers=@('DS213_FINITE_TIMING_10_CHECKS_OK')},
+    @{File='tests/TimingAdvisory.Tests.ps1'; Markers=@('DS213_TIMING_PULSE_CLUSTER_4_REPLAY_10_CONTROL_OR_PRESERVATION_OK','DS213_TIMING_ADVISORY_10_REFERENCE_FIXTURES_14_ORDINAL_CANDIDATES_AND_CLI_OK')},
     @{File='tests/ProtocolExport.Tests.ps1'; Markers=@('DS213_ATOMIC_PROTOCOL_EXPORT_8_CHECKS_OK')},
     @{File='tests/LogicDecode.Tests.ps1'; Markers=@('DS213_UART_AND_I2C_DECODE_OK')},
     @{File='tests/I2cAddress.Tests.ps1'; Markers=@('DS213_I2C_ADDRESS_GUI_OK','DS213_I2C_ADDRESS_16_CHECKS_OK')},
