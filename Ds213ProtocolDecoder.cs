@@ -44,7 +44,7 @@ namespace Ds213.Protocol {
   public string FirmwareCsvHeader {get;set;}
   public byte[] C {get;set;}
   public byte[] D {get;set;}
-  public int Count {get{return C.Length;}}
+  public int Count {get{return C?.Length ?? A?.Length ?? 0;}}
  }
  public sealed class SignalBucket {
   public int Start {get;set;}
@@ -136,21 +136,23 @@ namespace Ds213.Protocol {
     string header=reader.ReadLine();
     if(header!=null && header.StartsWith("CH_A",StringComparison.Ordinal))return ImportEchoCsv(info.FullName);
     bool mixed=header=="sample_index,a_adc_count,b_adc_count,c_logic,d_logic";
-    if(!mixed && header!="sample_index,c_logic,d_logic")throw new ArgumentException("CSV-Kopf: sample_index,c_logic,d_logic (oder DS213-Mischformat).");
+    bool analogOnly=header=="sample_index,a_adc_count,b_adc_count";
+    bool analog=mixed||analogOnly, digital=!analogOnly;
+    if(!mixed&&!analogOnly&&header!="sample_index,c_logic,d_logic")throw new ArgumentException("CSV-Kopf: sample_index,c_logic,d_logic oder sample_index,a_adc_count,b_adc_count (oder DS213-Mischformat).");
     string line;int row=0;
     while((line=reader.ReadLine())!=null){
      if(++row>2000000)throw new ArgumentException("CSV enthält mehr als zwei Millionen Samples.");
      string[] f=line.Split(',');int index,ac=0,bc=0;int pos=mixed?3:1;
      if(f.Length!=(mixed?5:3)||!int.TryParse(f[0],NumberStyles.None,CultureInfo.InvariantCulture,out index)||index!=row-1
-         ||(f[pos]!="0"&&f[pos]!="1")||(f[pos+1]!="0"&&f[pos+1]!="1")
-         ||(mixed&&(!int.TryParse(f[1],NumberStyles.None,CultureInfo.InvariantCulture,out ac)||ac<0||ac>255||!int.TryParse(f[2],NumberStyles.None,CultureInfo.InvariantCulture,out bc)||bc<0||bc>255)))
+         ||(digital&&((f[pos]!="0"&&f[pos]!="1")||(f[pos+1]!="0"&&f[pos+1]!="1")))
+         ||(analog&&(!int.TryParse(f[1],NumberStyles.None,CultureInfo.InvariantCulture,out ac)||ac<0||ac>255||!int.TryParse(f[2],NumberStyles.None,CultureInfo.InvariantCulture,out bc)||bc<0||bc>255)))
       throw new ArgumentException("CSV-Lücke, ungültiger Index oder Pegel an Datenzeile "+row+". Keine Fenster zusammenfügen.");
-     c.Add((byte)(f[pos][0]-'0'));d.Add((byte)(f[pos+1][0]-'0'));
-     if(mixed){a.Add((byte)ac);b.Add((byte)bc);}
+     if(digital){c.Add((byte)(f[pos][0]-'0'));d.Add((byte)(f[pos+1][0]-'0'));}
+     if(analog){a.Add((byte)ac);b.Add((byte)bc);}
     }
    }
-   if(c.Count<2)throw new ArgumentException("CSV enthält zu wenige Samples.");
-   return new LogicCapture{A=a.Count==c.Count?a.ToArray():null,B=b.Count==c.Count?b.ToArray():null,C=c.ToArray(),D=d.ToArray()};
+   if(Math.Max(a.Count,c.Count)<2)throw new ArgumentException("CSV enthält zu wenige Samples.");
+   return new LogicCapture{A=a.Count>0?a.ToArray():null,B=b.Count>0?b.ToArray():null,C=c.Count>0?c.ToArray():null,D=d.Count>0?d.ToArray():null};
   }
   // DS213_ECHO-compatible SaveCsv layout, as emitted by the supplied local
   // File.c: one header, 4096 full samples, four zero-padded numeric columns

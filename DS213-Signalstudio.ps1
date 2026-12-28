@@ -104,9 +104,9 @@ function Load-Signal([string]$file){
  $ui.Invert.IsChecked=$false;$ui.DataBits.SelectedIndex=3;$ui.Parity.SelectedIndex=0;$ui.Stops.SelectedIndex=0;$ui.BafangCan.IsChecked=$false
  $script:signal=Import-Ds213SignalWindow $file
  Update-SourceChannels
- $ui.SourceInfo.Text=("{0} • {1} Samples • {2}" -f [IO.Path]::GetFileName($file),$script:signal.Count,$(if($script:signal.Format -ceq "ds213.raw-pair.v1"){"A/B Rohdaten"}elseif($script:signal.Format -ceq "ds213.raw-mixed.v1"){"A/B/C/D gemeinsam"}elseif($script:signal.Format -ceq "echo-csv-v1"){"ECHO CSV: C/D, A/B Rohcounts; Zeitbasis nur Beschriftung"}elseif($script:signal.Format -ceq "echo-buf-v1"){"ECHO BUF: C/D, A/B Rohcounts; Zeitbasis nicht verifiziert"}elseif($script:signal.Format -ceq "mixed-csv"){"CSV: C/D, A/B Rohcounts; keine verifizierten Einstellungen"}else{"C/D CSV"}))
+ $ui.SourceInfo.Text=("{0} • {1} Samples • {2}" -f [IO.Path]::GetFileName($file),$script:signal.Count,$(if($script:signal.Format -ceq "ds213.raw-pair.v1"){"A/B Rohdaten"}elseif($script:signal.Format -ceq "ds213.raw-mixed.v1"){"A/B/C/D gemeinsam"}elseif($script:signal.Format -ceq "echo-csv-v1"){"ECHO CSV: C/D, A/B Rohcounts; Zeitbasis nur Beschriftung"}elseif($script:signal.Format -ceq "echo-buf-v1"){"ECHO BUF: C/D, A/B Rohcounts; Zeitbasis nicht verifiziert"}elseif($script:signal.Format -ceq "mixed-csv"){"CSV: C/D, A/B Rohcounts; keine verifizierten Einstellungen"}elseif($script:signal.Format -ceq "analog-csv"){"CSV: A/B Rohcounts; keine verifizierten Einstellungen"}else{"C/D CSV"}))
  $ui.Decode.IsEnabled=$ui.Channel.IsEnabled;$ui.Estimate.IsEnabled=$ui.Channel.IsEnabled;$ui.ShowOverview.IsEnabled=$true;Update-VcdAvailability
- $ui.Status.Text='Neue Aufnahme: Bitzeit und ggf. ADC-Schwellen ausdruecklich einstellen.'
+ $ui.Status.Text=if($script:signal.Format -ceq 'analog-csv'){'A/B-CSV: Rohsignal und VCD verfuegbar. Fuer Dekodierung die native .ds213rec-Aufnahme mit Geraeteeinstellungen laden.'}else{'Neue Aufnahme: Bitzeit und ggf. ADC-Schwellen ausdruecklich einstellen.'}
 }
 function Number([string]$s,[string]$name){
  if([string]::IsNullOrWhiteSpace($s)){return 0.0}
@@ -396,7 +396,7 @@ if($SelfTest){
 }
 if($OverviewSelfTest){
  $dir=Join-Path ([IO.Path]::GetTempPath()) ('ds213-overview-'+[guid]::NewGuid().ToString('N'));[IO.Directory]::CreateDirectory($dir)|Out-Null
- $file=Join-Path $dir 'mixed.csv';$bad=Join-Path $dir 'bad.csv';$digital=Join-Path $dir 'digital.csv';$analog=Join-Path $dir 'analog.ds213rec'
+ $file=Join-Path $dir 'mixed.csv';$bad=Join-Path $dir 'bad.csv';$digital=Join-Path $dir 'digital.csv';$analog=Join-Path $dir 'analog.ds213rec';$analogCsv=Join-Path $dir 'analog.csv'
  try{
   if($ui.ShowOverview.IsEnabled){throw 'Vorschau ohne Quelle freigegeben'}
   $rows=[Collections.Generic.List[string]]::new();$rows.Add('sample_index,a_adc_count,b_adc_count,c_logic,d_logic');for($i=0;$i -lt 4096;$i++){$rows.Add("$i,$($i%256),$(255-$i%256),$($i%2),$([int]($i -eq 271))")};[IO.File]::WriteAllLines($file,$rows)
@@ -413,8 +413,15 @@ if($OverviewSelfTest){
   [IO.File]::WriteAllLines($digital,@('sample_index,c_logic,d_logic','0,0,1','1,1,0'));Load-Signal $digital;$v2=New-OverviewWindow $script:signal $null $null;$v2.Plot.Measure([Windows.Size]::new(900,400));$v2.Plot.Arrange([Windows.Rect]::new(0,0,900,400));$v2.Plot.UpdateLayout();Draw-Overview $v2;if(($v2.Lanes.Channel -join ',') -cne 'C,D' -or $v2.EventZoom.IsEnabled){throw 'Digital-only oder leerer Event-Selektor falsch'}
   $rec=ConvertTo-Ds213Recording @{Format='ds213.raw-pair.v1';Origin='demo';ReceivedUtc=[datetime]::UtcNow.ToString('O');Publication=1;Count=16;TimebaseIndex=0;RangeA=4;RangeB=4;CouplingA=2;CouplingB=2;PositionA=100;PositionB=100;A=@(0..15);B=@(15..0)}
   Export-Ds213Recording $rec $analog;Load-Signal $analog;$v3=New-OverviewWindow $script:signal $null $null;$v3.Plot.Measure([Windows.Size]::new(900,400));$v3.Plot.Arrange([Windows.Rect]::new(0,0,900,400));$v3.Plot.UpdateLayout();Draw-Overview $v3;if(($v3.Lanes.Channel -join ',') -cne 'A,B' -or !$ui.ShowOverview.IsEnabled -or $ui.Decode.IsEnabled){throw 'AC-Rohdaten sollten nur angezeigt werden'}
+  Export-Ds213RecordingCsv $rec $analogCsv;Load-Signal $analogCsv
+  if($script:signal.Format -ne 'analog-csv' -or !$ui.ShowOverview.IsEnabled -or $ui.Decode.IsEnabled -or $ui.Estimate.IsEnabled -or $ui.Channel.IsEnabled -or $ui.SourceInfo.Text -notmatch 'A/B Rohcounts' -or $ui.Status.Text -notmatch 'native .ds213rec'){throw 'Analog-CSV Quellenvertrag falsch'}
+  $v4=New-OverviewWindow $script:signal $null $null;$v4.Plot.Measure([Windows.Size]::new(900,400));$v4.Plot.Arrange([Windows.Rect]::new(0,0,900,400));$v4.Plot.UpdateLayout();Draw-Overview $v4
+  if(($v4.Lanes.Channel -join ',') -cne 'A,B' -or $v4.Lanes[1].Buckets[0].First -ne 15 -or $v4.Lanes[0].Buckets[15].First -ne 15 -or @($v4.Plot.Children|Where-Object {$_ -is [Windows.Shapes.Path]}).Count -ne 2){throw 'Analog-CSV Rohsignal falsch'}
+  $ui.Protocol.SelectedIndex=1;if($ui.Channel.IsEnabled -or $ui.Decode.IsEnabled){throw 'Analog-CSV CAN-Kanaele falsch freigegeben'}
+  Load-Signal $digital;if(!$ui.Decode.IsEnabled -or !$ui.Channel.IsEnabled){throw 'Digitalquelle nach Analog-CSV nicht wieder verfuegbar'}
+  'DS213_ANALOG_CSV_GUI_ROUNDTRIP_OK'
   [IO.File]::WriteAllLines($bad,@('sample_index,c_logic,d_logic','2,1,0'));try{Load-Signal $bad}catch{};if($ui.ShowOverview.IsEnabled -or $script:signal){throw 'Veraltete Vorschau nach fehlerhaftem Import'}
   'DS213_SIGNAL_OVERVIEW_GUI_OK';return
- }finally{foreach($p in $file,$bad,$digital,$analog){if([IO.File]::Exists($p)){[IO.File]::Delete($p)}};[IO.Directory]::Delete($dir)}
+ }finally{foreach($p in $file,$bad,$digital,$analog,$analogCsv){if([IO.File]::Exists($p)){[IO.File]::Delete($p)}};[IO.Directory]::Delete($dir)}
 }
 $null=$window.ShowDialog()
