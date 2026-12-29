@@ -33,6 +33,7 @@ $tests=@(
     @{File='tests/LegacyUartRecovery.Tests.ps1'; Markers=@('DS213_LEGACY_UART_RECOVERY_OK')},
     @{File='DS213-Signalstudio.ps1'; Markers=@('DS213_SIGNALSTUDIO_UI_AND_EXPORT_OK','DS213_SIGNALSTUDIO_FILTERS_AND_FULL_EXPORT_OK','DS213_REPORT_PROVENANCE_AND_STALE_EXPORT_OK'); Args=@('-SelfTest')},
     @{File='DS213-Signalstudio.ps1'; Markers=@('DS213_SOURCE_SWITCH_OK'); Args=@('-SourceSwitchSelfTest')},
+    @{File='DS213-Signalstudio.ps1'; Markers=@('TIMING_STATUS_CHECKS 13/13'); Args=@('-TimingStatusSelfTest')},
     @{File='tests/Paired.Tests.ps1'; Markers=@('PAIRED_TRANSPORT_OK')},
     @{File='tests/Period.Tests.ps1'; Markers=@('DS213_PERIOD_HINT_OK')},
     @{File='tests/AnalogQuality.Tests.ps1'; Markers=@('DS213_ANALOG_QUALITY_33_REFERENCE_AND_CONTROLS_OK','DS213_ANALOG_QUALITY_OPTIONAL_GUI_OK')},

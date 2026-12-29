@@ -1,5 +1,5 @@
 [CmdletBinding()]
-param([string]$Path,[switch]$SelfTest,[switch]$CanSelfTest,[switch]$BafangCanSelfTest,[switch]$SourceSwitchSelfTest,[switch]$OverviewSelfTest,[switch]$VcdSelfTest)
+param([string]$Path,[switch]$SelfTest,[switch]$CanSelfTest,[switch]$BafangCanSelfTest,[switch]$SourceSwitchSelfTest,[switch]$OverviewSelfTest,[switch]$VcdSelfTest,[switch]$TimingStatusSelfTest)
 $ErrorActionPreference='Stop'
 Add-Type -AssemblyName PresentationFramework,PresentationCore,WindowsBase
 . (Join-Path $PSScriptRoot 'DS213-Recording.ps1')
@@ -7,9 +7,9 @@ Add-Type -AssemblyName PresentationFramework,PresentationCore,WindowsBase
 [xml]$x=Get-Content -LiteralPath (Join-Path $PSScriptRoot 'DS213-Signalstudio.xaml') -Raw
 $window=[Windows.Markup.XamlReader]::Load([Xml.XmlNodeReader]::new($x))
 $ui=@{};foreach($n in 'OpenCapture','Decode','Estimate','ShowOverview','SaveCsv','SaveJson','SaveVcd','SourceInfo','Protocol','Channel','Samples','Invert','UartOptions','DataBits','Parity','Stops','SampleRate','BaudRate','AnalogOptions','AnalogLow','AnalogHigh','TimingAssist','Hint','Summary','Details','Events','Status','FilterPanel','FilterChannel','FilterValidity','FilterId','FilterData','ApplyFilter','ResetFilter','FilterInfo','BafangCan'){$ui[$n]=$window.FindName($n);if(!$ui[$n]){throw "UI fehlt: $n"}}
-$script:signal=$null;$script:events=@();$script:report=$null
+$script:signal=$null;$script:events=@();$script:report=$null;$script:timingStatusText=$null
 function Clear-Result {
- $script:events=@();$script:report=$null;$ui.Events.ItemsSource=$null;$ui.SaveCsv.IsEnabled=$false;$ui.SaveJson.IsEnabled=$false
+ $script:events=@();$script:report=$null;$script:timingStatusText=$null;$ui.Events.ItemsSource=$null;$ui.SaveCsv.IsEnabled=$false;$ui.SaveJson.IsEnabled=$false
  $ui.FilterPanel.IsEnabled=$false;$ui.FilterInfo.Text='Anzeige: ungefiltert. Export enthaelt immer alle Ereignisse.'
  $ui.Summary.Text='Keine Dekodierung.';$ui.Details.Text='';$ui.Status.Text=''
 }
@@ -206,6 +206,7 @@ $ui.OpenCapture.Add_Click({$dlg=[Microsoft.Win32.OpenFileDialog]::new();$dlg.Fil
 $ui.ShowOverview.Add_Click({if($script:signal){try{$preview=New-OverviewWindow $script:signal $ui.Events.SelectedItem $window;$null=$preview.Window.ShowDialog()}catch{$ui.Status.Text=$_.Exception.Message}}})
 $ui.Decode.Add_Click({Decode-Signal})
 $ui.Estimate.Add_Click({
+ $script:timingStatusText=$null
  try{
   if(!$script:signal){return}
   $protocol=if($ui.Protocol.SelectedIndex -eq 1){'Can'}else{'Uart'}
@@ -228,22 +229,30 @@ $ui.Estimate.Add_Click({
     $ui.Status.Text+="`nSeparate Flankencluster-Hypothese: $($advice.PulseClusterCollapsedEdges)/$($advice.PulseClusterRawEdges) Flanken zusammengefasst; $q; $ft. Keine automatische Wahl."
    }
   }
+  $script:timingStatusText=$ui.Status.Text
  }catch{$ui.Status.Text=$_.Exception.Message}
 })
 
 $ui.Protocol.Add_SelectionChanged({$can=$ui.Protocol.SelectedIndex -eq 1;$ui.UartOptions.Visibility=if($can){'Collapsed'}else{'Visible'};$ui.BafangCan.Visibility=if($can){'Visible'}else{'Collapsed'};Update-SourceChannels;Reset-FilterFields;Clear-Result})
 $ui.Channel.Add_SelectionChanged({$ui.AnalogOptions.Visibility=if($ui.Channel.SelectedIndex -ge 3){'Visible'}else{'Collapsed'};Clear-Result})
+function Invalidate-TimingStatus {
+ if($script:timingStatusText -and $ui.Status.Text -ceq $script:timingStatusText){
+  $ui.Status.Text='Bitzeitschaetzung: Einstellungen geaendert. Bitte erneut schaetzen.'
+ }
+ $script:timingStatusText=$null
+}
 function Invalidate-Settings {
  if($script:report){
   Clear-Result
   $ui.Status.Text='Einstellungen geaendert. Bitte erneut auswerten, bevor exportiert wird.'
- }
+ }else{Invalidate-TimingStatus}
 }
 foreach($name in 'Samples','SampleRate','BaudRate','AnalogLow','AnalogHigh'){$ui[$name].Add_TextChanged({Invalidate-Settings})}
 $ui.SampleRate.Add_TextChanged({Update-VcdAvailability})
 foreach($name in 'DataBits','Parity','Stops'){$ui[$name].Add_SelectionChanged({Invalidate-Settings})}
 $ui.BafangCan.Add_Checked({Invalidate-Settings});$ui.BafangCan.Add_Unchecked({Invalidate-Settings});
 $ui.Invert.Add_Checked({Invalidate-Settings});$ui.Invert.Add_Unchecked({Invalidate-Settings})
+$ui.TimingAssist.Add_Checked({Invalidate-TimingStatus});$ui.TimingAssist.Add_Unchecked({Invalidate-TimingStatus})
 function Show-Export([bool]$json){
  $dlg=[Microsoft.Win32.SaveFileDialog]::new();$dlg.Filter=if($json){'JSON (*.json)|*.json'}else{'CSV (*.csv)|*.csv'}
  if($dlg.ShowDialog($window)){try{Save-Frames $dlg.FileName $json;$ui.Status.Text='Auswertung exportiert.'}catch{$ui.Status.Text=$_.Exception.Message}}
@@ -437,4 +446,5 @@ if($OverviewSelfTest){
   'DS213_SIGNAL_OVERVIEW_GUI_OK';return
  }finally{foreach($p in $file,$bad,$digital,$analog,$analogCsv){if([IO.File]::Exists($p)){[IO.File]::Delete($p)}};[IO.Directory]::Delete($dir)}
 }
+if($TimingStatusSelfTest){. (Join-Path $PSScriptRoot 'tests/TimingStatus.Tests.ps1');return}
 $null=$window.ShowDialog()
