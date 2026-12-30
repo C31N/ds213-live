@@ -115,9 +115,19 @@ function Number([string]$s,[string]$name){
  return $n
 }
 function Update-VcdAvailability {
- $ready=$false
- if($script:signal){try{$rate=Number $ui.SampleRate.Text 'Abtastrate';$ready=$rate -gt 0 -and $rate -le 1e12}catch{}}
+ $ready=$false;$reason='Rohsignal laden und eine verifizierte Abtastrate eingeben.'
+ if($script:signal){
+  try{
+   $rate=Number $ui.SampleRate.Text 'Abtastrate'
+   $null=[Ds213.Protocol.Decoder]::VcdLastTick([int]$script:signal.Count,$rate)
+   $ready=$true;$reason='Alle aufgezeichneten Spuren; relative Zeit aus der eingegebenen Abtastrate.'
+  }catch{
+   $reason=if($_.Exception.InnerException){$_.Exception.InnerException.Message}else{$_.Exception.Message}
+  }
+ }
  $ui.SaveVcd.IsEnabled=$ready
+ $ui.SaveVcd.ToolTip=$reason
+ [Windows.Controls.ToolTipService]::SetShowOnDisabled($ui.SaveVcd,$true)
 }
 function Save-RawVcd([string]$file){
  if(!$script:signal){throw 'Kein Signal geladen.'}
@@ -268,6 +278,9 @@ if($Path){Load-Signal $Path}
 if($VcdSelfTest){
  if(!$Path){throw 'VCD-Selbsttest benoetigt Rohsignal.'}
  if($ui.SaveVcd.IsEnabled){throw 'VCD ohne Abtastrate aktiv.'}
+ $ui.SampleRate.Text='0.000000000001';if($ui.SaveVcd.IsEnabled -or $ui.SaveVcd.ToolTip -notmatch '64-Bit-Pikosekundenbereich'){throw 'VCD_OVERFLOW_RATE_WRONGLY_ENABLED'}
+ $ui.SampleRate.Text='1000000000001';if($ui.SaveVcd.IsEnabled){throw 'VCD_SUPRA_THz_WRONGLY_ENABLED'}
+ $ui.SampleRate.Text='1000000000000';if(!$ui.SaveVcd.IsEnabled){throw 'VCD_MAX_RATE_WRONGLY_DISABLED'}
  $ui.SampleRate.Text='8000';if(!$ui.SaveVcd.IsEnabled){throw 'VCD mit Rate nicht aktiv.'}
  $dir=Join-Path ([IO.Path]::GetTempPath()) ('ds213-vcd-ui-'+[Guid]::NewGuid().ToString('N'));$null=[IO.Directory]::CreateDirectory($dir)
  try{$file=Join-Path $dir 'raw.vcd';$r=Save-RawVcd $file;if(!$r.Ok -or ![IO.File]::Exists($file)){throw 'VCD GUI Export fehlgeschlagen.'};$ui.SampleRate.Text='';if($ui.SaveVcd.IsEnabled){throw 'VCD ohne Rate weiterhin aktiv.'};$ui.SampleRate.Text='8000';Load-Signal $Path;if($ui.SaveVcd.IsEnabled -or $ui.SampleRate.Text){throw 'Alte Abtastrate uebernommen.'};'DS213_VCD_GUI_RAW_EXPORT_AND_SOURCE_SWITCH_OK'}finally{if([IO.File]::Exists($file)){[IO.File]::Delete($file)};[IO.Directory]::Delete($dir,$false)};return

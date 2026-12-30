@@ -24,7 +24,7 @@ $tests=@(
     @{File='tests/CanSummary.Tests.ps1'; Markers=@('DS213_CAN_SUMMARY_12_CHECKS_OK','DS213_CAN_SUMMARY_CLI_OK')},
     @{File='tests/EchoBuf.Tests.ps1'; Markers=@('DS213_ECHO_BUF_IMPORT_OK','DS213_ECHO_BUF_7_BAD_CASES_REJECTED','DS213_ECHO_BUF_ANALOG_NOT_INFERRED')},
     @{File='tests/SignalOverview.Tests.ps1'; Markers=@('DS213_SIGNAL_OVERVIEW_OK','DS213_SIGNAL_OVERVIEW_GUI_OK')},
-    @{File='tests/VcdExport.Tests.ps1'; Markers=@('DS213_RAW_VCD_19_CHECKS_OK','DS213_VCD_GUI_RAW_EXPORT_AND_SOURCE_SWITCH_OK')},
+    @{File='tests/VcdExport.Tests.ps1'; Markers=@('DS213_RAW_VCD_33_CHECKS_OK','DS213_VCD_GUI_RAW_EXPORT_AND_SOURCE_SWITCH_OK')},
     @{File='tests/MixedCsvPreservation.Tests.ps1'; Markers=@('DS213_MIXED_CSV_PRESERVATION_OK')},
     @{File='tests/AnalogCsvRoundtrip.Tests.ps1'; Markers=@('DS213_ANALOG_CSV_15_CHECKS_OK','DS213_ANALOG_CSV_GUI_ROUNDTRIP_OK')},
     @{File='tests/EchoCsv.Tests.ps1'; Markers=@('DS213_ECHO_CSV_IMPORT_OK','DS213_ECHO_CSV_10_BAD_CASES_REJECTED')},

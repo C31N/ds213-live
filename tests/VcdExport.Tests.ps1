@@ -23,6 +23,19 @@ try{
  $x=NewPath 'bad-length.vcd';Refuse {[Ds213.Protocol.Decoder]::ExportVcd($x,[byte[]]@(0,1),[byte[]]@(0),$null,$null,2,1e6,$before)} 'mismatched length';
  $x=NewPath 'sentinel.vcd';[IO.File]::WriteAllText($x,'DO NOT OVERWRITE');Refuse {Export-Ds213SignalVcd $r $x 8000} 'existing destination';if([IO.File]::ReadAllText($x) -ne 'DO NOT OVERWRITE'){throw 'overwrite'}
  Check (@(Get-ChildItem -LiteralPath $dir -Filter '.ds213-vcd-*.tmp' -Force).Count -eq 0) 'no temporary file left';
- if($count -ne 19){throw "unexpected $count"};Write-Output 'DS213_RAW_VCD_19_CHECKS_OK';
+ # The shared timing preflight must agree with the real exporter at the same
+ # rate/count, including near the signed 64-bit time boundary.
+ foreach($rate in 8000,3,1e12,0.000001,0.0000005){
+  $edge=NewPath ('preflight-rate-'+$count+'.vcd');$estimate=[Ds213.Protocol.Decoder]::VcdLastTick($r.Count,$rate)
+  $actual=Export-Ds213SignalVcd $r $edge $rate
+  Check ($actual.LastTick -eq $estimate) 'preflight equals actual last tick'
+ }
+ foreach($rate in 0,([double]::NaN),([double]::PositiveInfinity),1.01e12,1e-20,0.0000001){
+  Refuse {[Ds213.Protocol.Decoder]::VcdLastTick($r.Count,$rate)} 'preflight bad rate rejected'
+ }
+ Refuse {[Ds213.Protocol.Decoder]::VcdLastTick(0,8000)} 'preflight count zero rejected'
+ Refuse {[Ds213.Protocol.Decoder]::VcdLastTick(2000001,8000)} 'preflight count overflow rejected'
+ Refuse {[Ds213.Protocol.Decoder]::VcdLastTick(16,0.0000005)} 'preflight depends on window duration'
+ if($count -ne 33){throw "unexpected $count"};Write-Output 'DS213_RAW_VCD_33_CHECKS_OK';
  $shell=Join-Path $PSHOME 'pwsh.exe';$output=@(& $shell -NoLogo -NoProfile -NonInteractive -STA -File (Join-Path $root 'DS213-Signalstudio.ps1') -Path $csv -VcdSelfTest);if($LASTEXITCODE -ne 0 -or $output -cnotcontains 'DS213_VCD_GUI_RAW_EXPORT_AND_SOURCE_SWITCH_OK'){throw 'GUI VCD selftest failed'};$output
 }finally{foreach($f in $owned){if([IO.File]::Exists($f)){[IO.File]::Delete($f)}};[IO.Directory]::Delete($dir,$false)}

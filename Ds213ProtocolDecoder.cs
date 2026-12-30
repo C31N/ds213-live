@@ -90,6 +90,19 @@ namespace Ds213.Protocol {
  }
  public static class Decoder {
   // Raw sample export; the caller must supply a verified physical rate. No inferred volts or protocol frames.
+  // Shared UI/export timing preflight: use the same decimal round-trip
+  // conversion and checked signed 64-bit picosecond range in both places.
+  static decimal VcdRate(double sampleRate){
+   if(!double.IsFinite(sampleRate)||sampleRate<=0||sampleRate>1e12)throw new ArgumentException("Verifizierte Abtastrate in Hz (groesser 0, hoechstens 1 THz) erforderlich.");
+   decimal rate;try{rate=decimal.Parse(sampleRate.ToString("R",CultureInfo.InvariantCulture),NumberStyles.Float,CultureInfo.InvariantCulture);}catch(OverflowException){throw new ArgumentException("Abtastrate ausserhalb des darstellbaren Bereichs.");}
+   if(rate<=0)throw new ArgumentException("Abtastrate ausserhalb des darstellbaren Bereichs.");
+   return rate;
+  }
+  static long VcdTick(int index,decimal rate){try{return checked((long)decimal.Round((decimal)index*1000000000000m/rate,0,MidpointRounding.ToEven));}catch(OverflowException){throw new ArgumentException("Zeitachse ist ausserhalb des darstellbaren 64-Bit-Pikosekundenbereichs.");}}
+  public static long VcdLastTick(int count,double sampleRate){
+   if(count<1||count>2000000)throw new ArgumentException("Samplezahl ausserhalb 1..2000000.");
+   return VcdTick(count-1,VcdRate(sampleRate));
+  }
   public static long ExportVcd(string path,byte[] a,byte[] b,byte[] c,byte[] d,int count,double sampleRate,string sourceSha256) {
    if(count<1||count>2000000)throw new ArgumentException("Samplezahl ausserhalb 1..2000000.");
    if(!double.IsFinite(sampleRate)||sampleRate<=0||sampleRate>1e12)throw new ArgumentException("Verifizierte Abtastrate in Hz (groesser 0, hoechstens 1 THz) erforderlich.");
@@ -97,10 +110,8 @@ namespace Ds213.Protocol {
    byte[][] lanes={a,b,c,d};string[] ids={"A","B","C","D"};string[] names={"a_adc_count","b_adc_count","c_logic","d_logic"};
    if(lanes.All(x=>x==null))throw new ArgumentException("Keine beobachteten Spuren.");
    for(int lane=0;lane<4;lane++)if(lanes[lane]!=null){if(lanes[lane].Length!=count)throw new ArgumentException("Spurlaenge stimmt nicht mit Samplezahl ueberein.");if(lane>=2&&lanes[lane].Any(x=>x>1))throw new ArgumentException("Digitale Rohspur enthaelt Werte ausserhalb 0/1.");}
-   string suppliedRate=sampleRate.ToString("R",CultureInfo.InvariantCulture);decimal rate;try{rate=decimal.Parse(suppliedRate,NumberStyles.Float,CultureInfo.InvariantCulture);}catch(OverflowException){throw new ArgumentException("Abtastrate ausserhalb des darstellbaren Bereichs.");}
-   if(rate<=0)throw new ArgumentException("Abtastrate ausserhalb des darstellbaren Bereichs.");
-   long Tick(int index){try{return checked((long)decimal.Round((decimal)index*1000000000000m/rate,0,MidpointRounding.ToEven));}catch(OverflowException){throw new ArgumentException("Zeitachse ist ausserhalb des darstellbaren 64-Bit-Pikosekundenbereichs.");}}
-   long last=Tick(count-1);
+   string suppliedRate=sampleRate.ToString("R",CultureInfo.InvariantCulture);decimal rate=VcdRate(sampleRate);
+   long last=VcdTick(count-1,rate);
    string full=Path.GetFullPath(path);if(!string.Equals(Path.GetExtension(full),".vcd",StringComparison.OrdinalIgnoreCase))throw new ArgumentException("VCD-Zieldatei mit .vcd-Endung erforderlich.");
    if(File.Exists(full)||Directory.Exists(full))throw new IOException("VCD-Ziel existiert bereits.");
    string parent=Path.GetDirectoryName(full);if(!Directory.Exists(parent))throw new DirectoryNotFoundException("VCD-Zielordner fehlt.");
@@ -118,7 +129,7 @@ namespace Ds213.Protocol {
       long written=0;
       for(int i=1;i<count;i++){
        bool changed=false;for(int lane=0;lane<4;lane++)if(lanes[lane]!=null&&lanes[lane][i]!=lanes[lane][i-1]){changed=true;break;}
-       if(!changed)continue;long t=Tick(i);if(t<=written)throw new ArgumentException("Zeitpunkte sind nach Rundung nicht eindeutig.");w.WriteLine("#"+t.ToString(CultureInfo.InvariantCulture));written=t;
+       if(!changed)continue;long t=VcdTick(i,rate);if(t<=written)throw new ArgumentException("Zeitpunkte sind nach Rundung nicht eindeutig.");w.WriteLine("#"+t.ToString(CultureInfo.InvariantCulture));written=t;
        for(int lane=0;lane<4;lane++)if(lanes[lane]!=null&&lanes[lane][i]!=lanes[lane][i-1])Value(lane,i);
       }
       if(last>written)w.WriteLine("#"+last.ToString(CultureInfo.InvariantCulture));
