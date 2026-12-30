@@ -52,7 +52,7 @@ for($i=1;$i -le $Count;$i++){
 $result=Import-Ds213Series $Path
 $captured=@($result.Entries | Where-Object Status -eq 'captured').Count
 [pscustomobject]@{Saved=$true;Captured=$captured;Entries=$result.Entries.Count;Requested=$Count;Path=$Path} | ConvertTo-Json -Compress
-if($captured -eq 0 -or $result.Entries.Count -lt $Count){exit 2}
+if($stop -or $captured -eq 0 -or $result.Entries.Count -lt $Count){exit 2}
 
 }finally{
     if($locked){$mutex.ReleaseMutex()}
