@@ -18,7 +18,8 @@ function ConvertTo-Ds213Recording {
     if($mixed){$keys+=@('C','D')}
     if($d.psbase.Count -ne $keys.Count){throw 'Unerwartete Aufnahmedaten.'}
     foreach($k in $keys){if(!$d.Contains($k)){throw ('Fehlendes Feld: '+$k)}}
-    if($d.Format -cnotin 'ds213.raw-pair.v1','ds213.raw-mixed.v1' -or $d.Origin -cnotin 'device-window','demo' -or $d.ReceivedUtc -isnot [string]){
+    if($d.Format -isnot [string] -or $d.Origin -isnot [string] -or
+       $d.Format -cnotin 'ds213.raw-pair.v1','ds213.raw-mixed.v1' -or $d.Origin -cnotin 'device-window','demo' -or $d.ReceivedUtc -isnot [string]){
         throw 'Unbekanntes Aufnahmeformat.'
     }
     $time=[datetimeoffset]::MinValue
