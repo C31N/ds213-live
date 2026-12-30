@@ -10,6 +10,7 @@ $tests=@(
     @{File='tests/DigitalReference.Tests.ps1'; Markers=@('DS213_DIGITAL_REFERENCE_CURSOR_AND_4_GUI_CASES_OK')},
     @{File='tests/LogicCapture.Tests.ps1'; Markers=@('DS213_MIXED_ANALYSE_SELFTEST_OK','DS213_MIXED_CAPTURE_OK','DS213_UART_THROUGH_USB_PAGE_BOUNDARY_OK')},
     @{File='tests/CliExportContract.Tests.ps1'; Markers=@('DS213_CLI_EXPORT_CONTRACT_4_CHECKS_OK')},
+    @{File='tests/RelativePath.Tests.ps1'; Markers=@('DS213_RELATIVE_PATH_12_CHECKS_OK')},
     @{File='tests/DecodeOptionContract.Tests.ps1'; Markers=@('DS213_DECODE_OPTION_CONTRACT_14_CHECKS_OK')},
     @{File='tests/FiniteTiming.Tests.ps1'; Markers=@('DS213_FINITE_TIMING_10_CHECKS_OK')},
     @{File='tests/TimingAdvisory.Tests.ps1'; Markers=@('DS213_TIMING_PULSE_CLUSTER_4_REPLAY_10_CONTROL_OR_PRESERVATION_OK','DS213_TIMING_ADVISORY_10_REFERENCE_FIXTURES_14_ORDINAL_CANDIDATES_AND_CLI_OK')},

@@ -36,7 +36,7 @@ function ConvertTo-Ds213Series($Data){
     [pscustomobject][ordered]@{Format='ds213.window-series.v1';Source=$d.Source;RequestedSlots=[int]$d.RequestedSlots;Entries=$list.ToArray()}
 }
 function Import-Ds213Series([string]$Path) {
-    $stream=[IO.File]::Open($Path,'Open','Read','Read')
+    $stream=[IO.File]::Open((Resolve-Ds213FileSystemPath $Path),'Open','Read','Read')
     try{
         if($stream.Length -lt 2 -or $stream.Length -gt 524288){throw 'Dateigröße der Serie ist ungültig.'}
         $sr=[IO.StreamReader]::new($stream,[Text.UTF8Encoding]::new($false,$true))

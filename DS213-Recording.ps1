@@ -1,3 +1,12 @@
+# Resolve paths against PowerShell's current provider location, never the process working directory.
+function Resolve-Ds213FileSystemPath([string]$Path) {
+    if([string]::IsNullOrWhiteSpace($Path)){throw 'Dateipfad fehlt.'}
+    $provider=$null;$drive=$null
+    $resolved=$ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Path,[ref]$provider,[ref]$drive)
+    if(!$provider -or $provider.Name -ne 'FileSystem'){throw 'Ein Dateisystempfad ist erforderlich.'}
+    if(![IO.Path]::IsPathFullyQualified($resolved)){throw 'Dateipfad ist nicht eindeutig.'}
+    $resolved
+}
 # Single-window recordings. The raw counts and host receipt time are not calibration.
 function ConvertTo-Ds213Recording {
     param([Parameter(Mandatory)]$Data)
@@ -45,7 +54,7 @@ function Assert-Ds213UniqueJsonProperties([Text.Json.JsonElement]$Element) {
     }
 }
 function Import-Ds213Recording([string]$Path) {
-    $stream=[IO.File]::Open($Path,'Open','Read','Read')
+    $stream=[IO.File]::Open((Resolve-Ds213FileSystemPath $Path),'Open','Read','Read')
     try{
         if($stream.Length -lt 2 -or $stream.Length -gt 32768){throw 'Dateigröße der Aufnahme ist ungültig.'}
         $sr=[IO.StreamReader]::new($stream,[Text.UTF8Encoding]::new($false,$true))
@@ -66,7 +75,7 @@ function Import-Ds213Recording([string]$Path) {
     ConvertTo-Ds213Recording $d
 }
 function Write-Ds213AtomicText([string]$Path,[string]$Value,[switch]$Overwrite){
-    $dest=[IO.Path]::GetFullPath($Path)
+    $dest=Resolve-Ds213FileSystemPath $Path
     $temp=[IO.Path]::Combine([IO.Path]::GetDirectoryName($dest),'.ds213-'+[guid]::NewGuid().ToString('N')+'.tmp')
     try{
         $f=[IO.FileStream]::new($temp,[IO.FileMode]::CreateNew,[IO.FileAccess]::Write,[IO.FileShare]::None)

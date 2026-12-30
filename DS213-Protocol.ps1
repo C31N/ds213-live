@@ -1,5 +1,6 @@
 # Passive decoding of one observed window. No communication with bus or device.
 . (Join-Path $PSScriptRoot 'DS213-BafangCan.ps1')
+. (Join-Path $PSScriptRoot 'DS213-Recording.ps1')
 if(-not ('Ds213.Protocol.Decoder' -as [type])){Add-Type -Path (Join-Path $PSScriptRoot 'Ds213ProtocolDecoder.cs') -ErrorAction Stop}
 function Get-Ds213BitSamples {
  param([double]$SamplesPerBit=0,[double]$SampleRateHz=0,[double]$Baud=0)
@@ -86,7 +87,7 @@ function Import-Ds213SignalWindow {
 function Export-Ds213SignalVcd {
  param($Window,[Parameter(Mandatory)][string]$Path,[Parameter(Mandatory)][double]$SampleRateHz)
  if(!$Window -or !$Window.Source -or !$Window.Source.Sha256){throw 'Aufnahmeherkunft fehlt.'}
- $last=[Ds213.Protocol.Decoder]::ExportVcd($Path,[byte[]]$Window.A,[byte[]]$Window.B,[byte[]]$Window.C,[byte[]]$Window.D,[int]$Window.Count,$SampleRateHz,[string]$Window.Source.Sha256)
+ $last=[Ds213.Protocol.Decoder]::ExportVcd((Resolve-Ds213FileSystemPath $Path),[byte[]]$Window.A,[byte[]]$Window.B,[byte[]]$Window.C,[byte[]]$Window.D,[int]$Window.Count,$SampleRateHz,[string]$Window.Source.Sha256)
  [pscustomobject]@{Ok=$true;Format='VCD';SampleCount=$Window.Count;SampleRateHz=$SampleRateHz;Timing='relative; supplied rate; 1 ps';LastTick=$last;SourceSha256=$Window.Source.Sha256}
 }
 # Save every input necessary for reproducible decoding. Source receipt time is not signal time.

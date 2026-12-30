@@ -8,8 +8,9 @@ param(
 $ErrorActionPreference='Stop'
 . (Join-Path $PSScriptRoot 'DS213-Recording.ps1')
 . (Join-Path $PSScriptRoot 'DS213-Series.ps1')
+$Path=Resolve-Ds213FileSystemPath $Path
 if([IO.Path]::GetExtension($Path) -ine '.ds213series'){throw 'Das Ziel braucht die Endung .ds213series.'}
-if([IO.File]::Exists([IO.Path]::GetFullPath($Path))){throw 'Die Zieldatei existiert bereits.'}
+if([IO.File]::Exists($Path)){throw 'Die Zieldatei existiert bereits.'}
 if(!$Demo){Add-Type -Path (Join-Path $PSScriptRoot 'Ds213LocalPipe.cs')}
 $mutex=[Threading.Mutex]::new($false,'Local\DS213-Studio-Series-v1')
 try {
@@ -50,7 +51,7 @@ for($i=1;$i -le $Count;$i++){
 }
 $result=Import-Ds213Series $Path
 $captured=@($result.Entries | Where-Object Status -eq 'captured').Count
-[pscustomobject]@{Saved=$true;Captured=$captured;Entries=$result.Entries.Count;Requested=$Count;Path=[IO.Path]::GetFullPath($Path)} | ConvertTo-Json -Compress
+[pscustomobject]@{Saved=$true;Captured=$captured;Entries=$result.Entries.Count;Requested=$Count;Path=$Path} | ConvertTo-Json -Compress
 if($captured -eq 0 -or $result.Entries.Count -lt $Count){exit 2}
 
 }finally{
