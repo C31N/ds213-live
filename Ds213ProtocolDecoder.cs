@@ -183,7 +183,7 @@ namespace Ds213.Protocol {
     while((line=reader.ReadLine())!=null){
      if(++row>2000000)throw new ArgumentException("CSV enthält mehr als zwei Millionen Samples.");
      string[] f=line.Split(',');int index,ac=0,bc=0;int pos=mixed?3:1;
-     if(f.Length!=(mixed?5:3)||!int.TryParse(f[0],NumberStyles.None,CultureInfo.InvariantCulture,out index)||index!=row-1
+     if(line.IndexOf('\0')>=0||f.Length!=(mixed?5:3)||!int.TryParse(f[0],NumberStyles.None,CultureInfo.InvariantCulture,out index)||index!=row-1
          ||(digital&&((f[pos]!="0"&&f[pos]!="1")||(f[pos+1]!="0"&&f[pos+1]!="1")))
          ||(analog&&(!int.TryParse(f[1],NumberStyles.None,CultureInfo.InvariantCulture,out ac)||ac<0||ac>255||!int.TryParse(f[2],NumberStyles.None,CultureInfo.InvariantCulture,out bc)||bc<0||bc>255)))
       throw new ArgumentException("CSV-Lücke, ungültiger Index oder Pegel an Datenzeile "+row+". Keine Fenster zusammenfügen.");

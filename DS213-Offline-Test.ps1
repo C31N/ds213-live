@@ -28,6 +28,7 @@ $tests=@(
     @{File='tests/VcdExport.Tests.ps1'; Markers=@('DS213_RAW_VCD_33_CHECKS_OK','DS213_VCD_GUI_RAW_EXPORT_AND_SOURCE_SWITCH_OK')},
     @{File='tests/MixedCsvPreservation.Tests.ps1'; Markers=@('DS213_MIXED_CSV_PRESERVATION_OK')},
     @{File='tests/AnalogCsvRoundtrip.Tests.ps1'; Markers=@('DS213_ANALOG_CSV_15_CHECKS_OK','DS213_ANALOG_CSV_GUI_ROUNDTRIP_OK')},
+    @{File='tests/RawCsvNullByte.Tests.ps1'; Markers=@('DS213_RAW_CSV_NUL_24_CHECKS_OK')},
     @{File='tests/EchoCsv.Tests.ps1'; Markers=@('DS213_ECHO_CSV_IMPORT_OK','DS213_ECHO_CSV_10_BAD_CASES_REJECTED')},
     @{File='tests/BafangDlc.Tests.ps1'; Markers=@('DS213_BAFANG_CLASSIC_DLC_PROFILE_OK')},
     @{File='tests/BafangEvidence.Tests.ps1'; Markers=@('DS213_BAFANG_EVIDENCE_21_CHECKS_OK')},
