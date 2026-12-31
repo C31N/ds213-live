@@ -28,14 +28,23 @@ for($i=1;$i -le $Count;$i++){
         try{
             $json=[Ds213LocalPipe]::Call('{"Action":"capture","Arguments":{}}')
             # Keep JSON's original UTC text on PowerShell versions that parse dates automatically.
-            $r=ConvertFrom-Json $json -Depth 9 -ErrorAction Stop
-            if(!$r.Ok -or $r.Demo -or !$r.Capture){$stop=$true}
-            else {
-                $doc=[Text.Json.JsonDocument]::Parse($json)
-                try{$r.Capture.ReceivedUtc=$doc.RootElement.GetProperty('Capture').GetProperty('ReceivedUtc').GetString()}
-                finally{$doc.Dispose()}
-                $capture=ConvertTo-Ds213Recording $r.Capture
-            }
+            $doc=[Text.Json.JsonDocument]::Parse($json)
+            try {
+                Assert-Ds213UniqueJsonProperties $doc.RootElement
+                $root=$doc.RootElement
+                if($root.ValueKind -ne 'Object' -or $root.GetProperty('Ok').ValueKind -ne 'True' -or $root.GetProperty('Demo').ValueKind -ne 'False'){$stop=$true}
+                else {
+                    $r=ConvertFrom-Json $json -Depth 9 -ErrorAction Stop
+                    if(!$r.Capture){$stop=$true}
+                    else {
+                        $stamp=$root.GetProperty('Capture').GetProperty('ReceivedUtc')
+                        if($stamp.ValueKind -ne 'String'){throw 'Invalid receipt time in local capture.'}
+                        $r.Capture.ReceivedUtc=$stamp.GetString()
+                        $capture=ConvertTo-Ds213Recording $r.Capture
+                        if($capture.Origin -cne 'device-window'){throw 'Invalid origin in local capture.'}
+                    }
+                }
+            }finally{$doc.Dispose()}
         }catch{$stop=$true;$capture=$null}
     }
     if($capture){

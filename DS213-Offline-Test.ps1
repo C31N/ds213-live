@@ -40,6 +40,7 @@ $tests=@(
     @{File='tests/Period.Tests.ps1'; Markers=@('DS213_PERIOD_HINT_OK')},
     @{File='tests/AnalogQuality.Tests.ps1'; Markers=@('DS213_ANALOG_QUALITY_33_REFERENCE_AND_CONTROLS_OK','DS213_ANALOG_QUALITY_OPTIONAL_GUI_OK')},
     @{File='tests/Series.Tests.ps1'; Markers=@('DS213_SERIES_FORMAT_OK')},
+    @{File='tests/CollectorReplyContract.Tests.ps1'; Markers=@('DS213_COLLECTOR_REPLY_CONTRACT_14_CHECKS_OK')},
     @{File='tests/UnambiguousJson.Tests.ps1'; Markers=@('DS213_UNAMBIGUOUS_JSON_9_CHECKS_OK')},
     @{File='tests/DecodeDisplayInvalidation.Tests.ps1'; Markers=@('DS213_DECODE_INPUT_INVALIDATION_19_CALLBACK_CHECKS_OK')},
     @{File='tests/SpiDecode.Tests.ps1'; Markers=@('DS213_MIXED_ANALYSE_SELFTEST_OK','DS213_DECODE_INPUT_INVALIDATION_NATIVE_10_CHECKS_OK','DS213_SPI_ALL_MODES_POLARITIES_BIT_ORDERS_AND_REJECTIONS_OK')},
