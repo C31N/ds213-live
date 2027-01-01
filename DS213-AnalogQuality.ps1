@@ -17,6 +17,9 @@ function Format-Ds213AnalogQuality($Result,[string]$Channel) {
     } else { $base+=' Keine Periodenschaetzung.' }
     if($Result.FitStatus -eq 'fitted') {
         $base+=' Normierter Vorhersagefehler (letzte 35 %): {0:P0}.' -f $Result.HoldoutRelativeRmse
+        if($null -ne $Result.LocalRelativeRmse) {
+            $base+=' Groesster lokaler Modellrest (4 Samples): {0:P0}.' -f $Result.LocalRelativeRmse
+        }
     }
     $base
 }
@@ -27,7 +30,7 @@ function Get-Ds213AnalogQualityText($Recording) {
         "$label | Block $($Recording.Publication) | Gesamter gespeicherter A/B-Messblock (unveraendert, kein Zoom/Referenzvergleich)."
         (Format-Ds213AnalogQuality (Get-Ds213AnalogQuality $Recording.A) 'A')
         (Format-Ds213AnalogQuality (Get-Ds213AnalogQuality $Recording.B) 'B')
-        'Modell: erste 65 % angepasst, letzte 35 % vorhergesagt. Nur eine Sinus-Hypothese, andere Signalformen sind nicht automatisch fehlerhaft.'
+        'Modell: erste 65 % angepasst, letzte 35 % vorhergesagt. Lokaler Modellrest ueber 4 Samples: groesster Wert ueber den gesamten Block, Grenze 50 %. Nur eine Sinus-Hypothese, andere Signalformen sind nicht automatisch fehlerhaft.'
         'ADC-Codes unkalibriert; Randcodes beweisen keine physische Begrenzung. Keine Hz-, Spannungs-, Protokoll- oder Hardwareaussage.'
     )
     $lines -join "`n`n"

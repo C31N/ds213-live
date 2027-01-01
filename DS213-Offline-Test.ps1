@@ -39,6 +39,7 @@ $tests=@(
     @{File='tests/Paired.Tests.ps1'; Markers=@('PAIRED_TRANSPORT_OK')},
     @{File='tests/Period.Tests.ps1'; Markers=@('DS213_PERIOD_HINT_OK')},
     @{File='tests/AnalogQuality.Tests.ps1'; Markers=@('DS213_ANALOG_QUALITY_33_REFERENCE_AND_CONTROLS_OK','DS213_ANALOG_QUALITY_OPTIONAL_GUI_OK')},
+    @{File='tests/LocalizedAnalogQuality.Tests.ps1'; Markers=@('DS213_LOCALIZED_ANALOG_GATE_54_FIXTURES_OK')},
     @{File='tests/Series.Tests.ps1'; Markers=@('DS213_SERIES_FORMAT_OK')},
     @{File='tests/CollectorReplyContract.Tests.ps1'; Markers=@('DS213_COLLECTOR_REPLY_CONTRACT_14_CHECKS_OK')},
     @{File='tests/UnambiguousJson.Tests.ps1'; Markers=@('DS213_UNAMBIGUOUS_JSON_9_CHECKS_OK')},

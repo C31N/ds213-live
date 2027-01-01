@@ -13,6 +13,7 @@ namespace Ds213.Analog
         public double? AmplitudeCodes { get; internal set; }
         public double? TrainRelativeRmse { get; internal set; }
         public double? HoldoutRelativeRmse { get; internal set; }
+        public double? LocalRelativeRmse { get; internal set; }
     }
     public static class Advisory
     {
@@ -63,12 +64,21 @@ namespace Ds213.Analog
                 Fit f=Evaluate(raw,train,candidate);if(f.TrainMse<best.TrainMse)best=f;
             }
             double amp=Math.Sqrt(best.A*best.A+best.B*best.B),den=Math.Max(amp,1.0),w=2*Math.PI*best.Cycles/n,e2=0;
-            for(int i=train;i<n;i++){double e=best.A*Math.Sin(w*i)+best.B*Math.Cos(w*i)+best.Dc-raw[i];e2+=e*e;}
-            double tr=Math.Sqrt(best.TrainMse)/den,ho=Math.Sqrt(e2/(n-train))/den;
-            result.FitStatus="fitted";result.AmplitudeCodes=amp;result.TrainRelativeRmse=tr;result.HoldoutRelativeRmse=ho;
+            // Frozen synthetic local-artifact holdout: maximum residual RMS over four consecutive samples.
+            // Use the same fitted sine; no new model fit, no physical fault or frequency inference.
+            double r0=0,r1=0,r2=0,maxLocalE2=0;
+            for(int i=0;i<n;i++)
+            {
+                double e=best.A*Math.Sin(w*i)+best.B*Math.Cos(w*i)+best.Dc-raw[i],sq=e*e;
+                if(i>=train)e2+=sq;
+                if(i>=3)maxLocalE2=Math.Max(maxLocalE2,(r0+r1+r2+sq)/4.0);
+                r0=r1;r1=r2;r2=sq;
+            }
+            double tr=Math.Sqrt(best.TrainMse)/den,ho=Math.Sqrt(e2/(n-train))/den,local=Math.Sqrt(maxLocalE2)/den;
+            result.FitStatus="fitted";result.AmplitudeCodes=amp;result.TrainRelativeRmse=tr;result.HoldoutRelativeRmse=ho;result.LocalRelativeRmse=local;
             if(result.RailFraction>=.015)result.Label="rail_occupancy";
             else if(amp<12)result.Label="low_fitted_amplitude";
-            else if(tr>.23||ho>.25)result.Label="single_tone_prediction_not_supported";
+            else if(tr>.23||ho>.25||local>.50)result.Label="single_tone_prediction_not_supported";
             else {result.Label="stable_single_tone_hypothesis";result.Cycles=best.Cycles;result.SamplesPerCycle=n/best.Cycles;}
             return result;
         }
